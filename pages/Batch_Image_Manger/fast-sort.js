@@ -438,7 +438,7 @@
                 assign(session.destinations[index]);
             }
         });
-        return { isOpen };
+        return { isOpen, reset() { if (!busy) { clearPreview(); session.sync(getState()); } } };
     }
 
     const api = { KEYS, Session, uniquePath, shortcutIndex, validateFolderName, mount };

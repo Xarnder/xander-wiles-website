@@ -24,6 +24,7 @@ test('directory sorting, renaming, undo, export, reopen, and responsive controls
         page.on('pageerror', error => errors.push(error.message));
         await page.goto(process.env.BATCH_SORT_URL || 'http://localhost:3000/pages/Batch_Image_Manger/');
         await page.locator('#directory-upload').setInputFiles(directory);
+        await page.locator('#tab-organise').click();
         await page.locator('#open-sort-modal-btn').click();
         assert.deepEqual(await page.locator('.sort-folder-title').allTextContents(), ['A', 'B']);
         await page.locator('#sort-folder-name').fill('Keep');
@@ -70,6 +71,7 @@ test('directory sorting, renaming, undo, export, reopen, and responsive controls
         assert.equal(entries.find(([name]) => name === 'Selected/same (2).svg')[1], svg('purple'));
         await page.locator('#sort-done-btn').click();
         assert.equal(await page.locator('#folder-select').inputValue(), 'Selected');
+        await page.locator('#tab-organise').click();
         await page.locator('#open-sort-modal-btn').click();
         assert.match(await page.locator('#sort-progress').innerText(), /All 3 images reviewed/);
         assert.deepEqual(await page.locator('.sort-folder-title').allTextContents(), ['A', 'B', 'Selected']);
@@ -90,6 +92,7 @@ test('directory sorting, renaming, undo, export, reopen, and responsive controls
         // A fresh upload must clear completion, history, and old shortcut names.
         await page.keyboard.press('Escape');
         await page.locator('#photo-upload').setInputFiles([{ name: 'fresh.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg('blue')) }]);
+        await page.locator('#tab-organise').click();
         await page.locator('#open-sort-modal-btn').click();
         assert.match(await page.locator('#sort-progress').innerText(), /Image 1 of 1 · 0 sorted/);
         assert.equal(await page.locator('.sort-folder-btn').count(), 0);
@@ -100,6 +103,7 @@ test('directory sorting, renaming, undo, export, reopen, and responsive controls
             { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('not an image') },
             { name: 'working.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg('green')) }
         ]);
+        await page.locator('#tab-organise').click();
         await page.locator('#open-sort-modal-btn').click();
         await page.locator('#sort-folder-name').fill('Keep');
         await page.locator('#sort-save-folder-btn').click();

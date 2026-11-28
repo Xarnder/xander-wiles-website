@@ -18,6 +18,7 @@ test('single SVGs and images download directly; every batch export still zips mu
         const file = { name: 'icon.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) };
         await page.locator('#photo-upload').setInputFiles([file]);
         assert.equal(await page.locator('#export-btn').innerText(), 'Download File');
+        await page.locator('#tab-organise').click();
         await page.locator('#filename-spacing-select').selectOption('underscores');
         await page.locator('#filename-prefix').fill('renamed_');
 
@@ -33,6 +34,7 @@ test('single SVGs and images download directly; every batch export still zips mu
         assert.equal(original.bytes.toString(), svg);
         assert.equal(await page.locator('#export-btn').innerText(), 'Download File');
 
+        await page.locator('#tab-organise').click();
         await page.locator('#open-sort-modal-btn').click();
         await page.locator('#sort-folder-name').fill('Keep');
         await page.locator('#sort-save-folder-btn').click();
@@ -51,12 +53,14 @@ test('single SVGs and images download directly; every batch export still zips mu
         });
         const raster = { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') };
         await page.locator('#photo-upload').setInputFiles([raster]);
+        await page.locator('#tab-export').click();
         await page.locator('#export-format-select').selectOption('image/png');
         const image = await download('#export-btn');
         assert.match(image.name, /\.png$/);
         assert.equal(image.bytes.subarray(1, 4).toString(), 'PNG');
 
         async function resizeDownload(kind) {
+            await page.locator('#tab-resize').click();
             await page.locator(`#open-${kind}-modal-btn`).click();
             await page.locator(`#${kind}-format-select`).selectOption('image/png');
             if (kind === 'downscale') {
@@ -85,6 +89,7 @@ test('single SVGs and images download directly; every batch export still zips mu
         assert.equal(await page.locator('#downscale-generate-btn').innerText(), 'Generate & Download ZIP');
         assert.equal(await page.locator('#upscale-generate-btn').innerText(), 'Upscale & Download ZIP');
         const results = [await download('#export-btn')];
+        await page.locator('#tab-organise').click();
         await page.locator('#open-sort-modal-btn').click();
         results.push(await download('#sort-download-btn'));
         await page.locator('#sort-done-btn').click();

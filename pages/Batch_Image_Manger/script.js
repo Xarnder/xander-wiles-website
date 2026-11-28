@@ -1,5 +1,4 @@
 document.addEventListener('DOMContentLoaded', () => {
-    console.log("DEBUG: App Initialized");
 
     // --- DOM Elements ---
     const directoryUploadInput = document.getElementById('directory-upload');
@@ -360,6 +359,11 @@ document.addEventListener('DOMContentLoaded', () => {
 </svg>`;
 
     // --- State ---
+    let workspace = null;
+    let previewTimer;
+    let previewToken = 0;
+    let previewRunning = false;
+    const previewSources = new Map();
     let imageFiles = [];
     let originalImageFiles = []; // [NEW] Keep originals for re-cropping
     let pdfFiles = []; // [NEW] Store PDFs temporarily
@@ -377,6 +381,8 @@ document.addEventListener('DOMContentLoaded', () => {
     let cropStart = { x: 0, y: 0 };
     let cropEnd = { x: 0, y: 0 };
     let activeCropImage = null; // HTMLImageElement
+    let activeCropSource = null;
+    const cropRegions = new WeakMap();
     let cropDisplayScale = 1; // Scale factor from actual pixels to canvas pixels
     let cropOffset = { x: 0, y: 0 }; // Offset of image on canvas if centered
     let cropAppliedOnLast = false;
@@ -472,7 +478,7 @@ document.addEventListener('DOMContentLoaded', () => {
         updateCompressionControls('main', exportFormatSelect.value);
         updateNamingUI();
         updatePaddingControlState();
-        if (addPaddingToggle.checked || fitAspectToggle.checked || fillAlphaToggle.checked || squircleToggle.checked) renderPreview();
+        renderPreview();
     });
     bindCompressionInputs('main', () => exportFormatSelect.value);
 
@@ -511,7 +517,7 @@ document.addEventListener('DOMContentLoaded', () => {
     gridBorderWidthInput.addEventListener('input', updateGridPreview);
     gridBorderColorInput.addEventListener('input', updateGridPreview);
     gridBgColorInput.addEventListener('input', updateGridPreview);
-    generateGridBtn.addEventListener('click', handleGenerateGrid);
+    generateGridBtn.addEventListener('click', () => handleGenerateGrid(false));
     gridFormatSelect.addEventListener('change', () => updateCompressionControls('grid', gridFormatSelect.value));
     bindCompressionInputs('grid', () => gridFormatSelect.value);
     openGridTabBtn.addEventListener('click', handleOpenGridInTab);
@@ -598,38 +604,37 @@ document.addEventListener('DOMContentLoaded', () => {
     closeSavePreviewBtn.addEventListener('click', () => savePreviewPopup.classList.add('hidden'));
     savePreviewPopup.addEventListener('click', (e) => { if (e.target === savePreviewPopup) savePreviewPopup.classList.add('hidden'); });
 
-    cropCanvas.addEventListener('mousedown', handleCropMouseDown);
-    window.addEventListener('mousemove', handleCropMouseMove);
-    window.addEventListener('mouseup', handleCropMouseUp);
-    window.addEventListener('resize', syncColourComparisonCanvasSize);
-
-    // Touch support for crop
-    cropCanvas.addEventListener('touchstart', (e) => {
-        const touch = e.touches[0];
-        const mouseEvent = new MouseEvent('mousedown', {
-            clientX: touch.clientX,
-            clientY: touch.clientY
-        });
-        cropCanvas.dispatchEvent(mouseEvent);
-        e.preventDefault();
-    }, { passive: false });
-
-    window.addEventListener('touchmove', (e) => {
-        if (!isDraggingCrop) return;
-        const touch = e.touches[0];
-        const mouseEvent = new MouseEvent('mousemove', {
-            clientX: touch.clientX,
-            clientY: touch.clientY
-        });
-        window.dispatchEvent(mouseEvent);
-        e.preventDefault();
-    }, { passive: false });
-
-    window.addEventListener('touchend', (e) => {
-        if (!isDraggingCrop) return;
-        const mouseEvent = new MouseEvent('mouseup', {});
-        window.dispatchEvent(mouseEvent);
+    let cropPointerId = null;
+    let cropBusy = false;
+    function cancelCropGesture() {
+        cropPointerId = null; isDraggingCrop = false;
+        cropStart = { x: 0, y: 0 }; cropEnd = { x: 0, y: 0 };
+        if (activeCropImage && isCropMode) { resizeCropCanvas(); renderCropUI(); }
+    }
+    cropCanvas.addEventListener('pointerdown', event => {
+        if (!isCropMode || !activeCropImage || cropBusy || (event.pointerType === 'mouse' && event.button !== 0)) return;
+        if (cropPointerId !== null) { cancelCropGesture(); return; }
+        event.preventDefault(); cropPointerId = event.pointerId;
+        cropCanvas.setPointerCapture(event.pointerId); handleCropMouseDown(event);
     });
+    cropCanvas.addEventListener('pointermove', event => {
+        if (event.pointerId === cropPointerId) handleCropMouseMove(event);
+    });
+    cropCanvas.addEventListener('pointerup', async event => {
+        if (event.pointerId !== cropPointerId) return;
+        cropPointerId = null; cropBusy = true;
+        if (cropCanvas.hasPointerCapture(event.pointerId)) cropCanvas.releasePointerCapture(event.pointerId);
+        try { await handleCropMouseUp(); }
+        catch (error) { cropProgressText.textContent = `Could not crop this image: ${error.message}`; }
+        finally { cropBusy = false; }
+    });
+    ['pointercancel', 'lostpointercapture'].forEach(type => cropCanvas.addEventListener(type, event => {
+        if (event.pointerId === cropPointerId) cancelCropGesture();
+    }));
+    new ResizeObserver(() => {
+        if (isCropMode && activeCropImage && !isDraggingCrop && !cropBusy) { resizeCropCanvas(); renderCropUI(); }
+    }).observe(cropInterfaceContainer);
+    window.addEventListener('resize', syncColourComparisonCanvasSize);
 
     updateNamingUI();
     updateAdjustmentLabels();
@@ -642,40 +647,54 @@ document.addEventListener('DOMContentLoaded', () => {
     // --- Functions ---
 
     function handleDirectoryUpload(e) {
-        const files = Array.from(e.target.files);
-        console.log(`DEBUG: Upload started. Found ${files.length} files.`);
+        importFiles(Array.from(e.target.files), document.getElementById('append-upload-toggle').checked);
+        e.target.value = '';
+    }
 
-        imageFiles = []; imageTitles = []; imageFolders = []; pdfFiles = [];
-        availableFolders = ["(Root)"]; currentIndex = 0;
+    function clearBatch() {
+        ++previewToken;
+        clearTimeout(previewTimer);
+        previewSources.clear();
+        imageFiles = []; originalImageFiles = []; imageTitles = []; imageFolders = []; pdfFiles = [];
+        availableFolders = ['(Root)']; currentIndex = 0;
+        activeCropImage = null; activeCropSource = null;
+        fastSorter.reset();
+        previewCanvas.width = 1; previewCanvas.height = 1;
+        exportStatus.textContent = ''; exportStatus.classList.add('hidden');
+        updateFolderDropdown();
+        updateDownloadButtonLabels();
+        workspace?.update();
+        showStatus(uploadStatus, 'Batch cleared. Your settings are still available.');
+    }
 
+    function importFiles(files, append = false) {
         const imageRegex = /\.(jpe?g|png|gif|webp|bmp|svg|avif|jxl)$/i;
-        const pdfRegex = /\.pdf$/i;
-
-        // Separate Images/SVGs and PDFs (extension check covers empty/odd MIME types like text/xml for SVG)
-        imageFiles = files.filter(file => file.type.startsWith('image/') || imageRegex.test(file.name));
-        sortImageFiles(imageFiles);
-        originalImageFiles = [...imageFiles]; // Store originals
-        pdfFiles = files.filter(file => file.type === 'application/pdf' || pdfRegex.test(file.name));
-
-        console.log(`DEBUG: Found ${imageFiles.length} images/SVGs and ${pdfFiles.length} PDFs.`);
-
-        // 1. If we have PDFs, interrupt flow
-        if (pdfFiles.length > 0) {
-            pdfCountDisplay.textContent = pdfFiles.length;
-            pdfConversionPopup.classList.remove('hidden');
-            // If we also have images, we can prep them in background, but don't show editor yet
-            if (imageFiles.length > 0) {
-                prepImages(false); // Prep but don't show
-            }
+        const incoming = files.filter(file => file.type.startsWith('image/') || imageRegex.test(file.name));
+        const incomingPdfs = files.filter(file => file.type === 'application/pdf' || /\.pdf$/i.test(file.name));
+        if (!incoming.length && !incomingPdfs.length) {
+            showStatus(uploadStatus, files.length ? 'No supported images, SVGs or PDFs found. Your current batch has been kept.' : 'This folder contains no files. Your current batch has been kept.', true);
             return;
         }
-
-        // 2. If only images / SVGs
-        if (imageFiles.length > 0) {
-            prepImages(true);
-        } else {
-            showStatus(uploadStatus, 'No valid image, SVG, or PDF files found.', true);
+        if (!append) clearBatch();
+        sortImageFiles(incoming);
+        for (const file of incoming) {
+            imageFiles.push(file); originalImageFiles.push(file); imageTitles.push(formatTitle(file.name));
+            const folder = getUploadFolderPath(file);
+            imageFolders.push(folder); addFolderToAvailable(folder);
         }
+        availableFolders = sortFolderList(availableFolders);
+        pdfFiles = incomingPdfs;
+        if (incomingPdfs.length) {
+            pdfCountDisplay.textContent = incomingPdfs.length;
+            startPdfConversionBtn.disabled = false;
+            skipPdfBtn.classList.remove('hidden');
+            pdfProgressContainer.classList.add('hidden');
+            pdfConversionPopup.classList.remove('hidden');
+        }
+        if (imageFiles.length) setupEditor(!append);
+        else workspace?.update();
+        const ignored = files.length - incoming.length - incomingPdfs.length;
+        if (ignored) showStatus(uploadStatus, `Loaded ${incoming.length} image files; ignored ${ignored} unsupported files.`, false);
     }
 
     function isSvgFile(file) {
@@ -703,8 +722,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!rootMatch) return file;
 
             const rootTag = rootMatch[0];
-            const hasWidth = /\swidth\s*=/i.test(rootTag);
-            const hasHeight = /\sheight\s*=/i.test(rootTag);
+            const widthAttr = rootTag.match(/\swidth\s*=\s*[\"']([^\"']*)[\"']/i);
+            const heightAttr = rootTag.match(/\sheight\s*=\s*[\"']([^\"']*)[\"']/i);
+            const hasWidth = !!widthAttr && /^\d+(?:\.\d+)?(?:px)?$/.test(widthAttr[1]);
+            const hasHeight = !!heightAttr && /^\d+(?:\.\d+)?(?:px)?$/.test(heightAttr[1]);
             if (hasWidth && hasHeight) {
                 return file.type === 'image/svg+xml'
                     ? file
@@ -720,6 +741,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             let patchedRoot = rootTag;
+            if (widthAttr && !hasWidth) patchedRoot = patchedRoot.replace(widthAttr[0], '');
+            if (heightAttr && !hasHeight) patchedRoot = patchedRoot.replace(heightAttr[0], '');
             if (!hasWidth) patchedRoot = patchedRoot.replace(/<svg\b/i, `<svg width="${width}"`);
             if (!/\sheight\s*=/i.test(patchedRoot)) {
                 patchedRoot = patchedRoot.replace(/<svg\b/i, `<svg height="${height}"`);
@@ -766,20 +789,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    function prepImages(showEditor = true) {
-        sortImageFiles(imageFiles);
-        imageFiles.forEach(file => {
-            imageTitles.push(formatTitle(file.name));
-            const folder = getUploadFolderPath(file);
-            imageFolders.push(folder);
-            addFolderToAvailable(folder);
-        });
-        availableFolders = sortFolderList(availableFolders);
-
-        if (showEditor) setupEditor();
-    }
-
-    function setupEditor() {
+    function setupEditor(resetFormat = true) {
         const svgCount = imageFiles.filter(isSvgFile).length;
         const folderCount = new Set(imageFolders.filter((folder) => folder !== '(Root)')).size;
         const folderNote = folderCount
@@ -787,17 +797,18 @@ document.addEventListener('DOMContentLoaded', () => {
             : '';
         const label = svgCount === imageFiles.length
             ? `Loaded ${imageFiles.length} SVG${imageFiles.length === 1 ? '' : 's'}${folderNote}. Format set to Original (Rename Only) — ${imageFiles.length === 1 ? 'download directly with a new name' : 'export to ZIP with new names'}.`
-            : `Loaded ${imageFiles.length} file${imageFiles.length === 1 ? '' : 's'}${svgCount ? ` (${svgCount} SVG)` : ''}${folderNote}. You can now Upload a CSV or scroll down to customize.`;
+            : `Loaded ${imageFiles.length} file${imageFiles.length === 1 ? '' : 's'}${svgCount ? ` (${svgCount} SVG)` : ''}${folderNote}. Ready to organise, edit, resize or export.`;
         showStatus(uploadStatus, label, false);
         editorSection.classList.remove('hidden');
         previewControls.classList.remove('hidden');
+        workspace?.update();
         updateDownloadButtonLabels();
         updateFolderDropdown();
         handleControlsChange();
         updateUIForCurrentIndex();
 
         // SVG-only batches: default to rename-only so vectors stay vectors
-        if (svgCount === imageFiles.length && imageFiles.length > 0) {
+        if (resetFormat && svgCount === imageFiles.length && imageFiles.length > 0) {
             exportFormatSelect.value = 'original';
             addTitleToggle.checked = false;
             updateTitleControlState();
@@ -805,6 +816,7 @@ document.addEventListener('DOMContentLoaded', () => {
             updateNamingUI();
             handleControlsChange();
         }
+        workspace?.update();
     }
 
     async function handlePdfConversion() {
@@ -904,34 +916,23 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function processCSV(csvText) {
-        const lines = csvText.split(/\r\n|\n/);
-        let matchCount = 0;
-
-        for (let i = 1; i < lines.length; i++) {
-            const line = lines[i].trim();
-            if (!line) continue;
-            const cols = line.split(',');
-            if (cols.length < 3) continue;
-
-            const itemName = cols[1].trim();
-            const category = cols[2].trim();
-
-            if (itemName && category) {
-                const index = imageTitles.findIndex(t => t.toLowerCase() === itemName.toLowerCase());
-
-                if (index !== -1) {
-                    imageFolders[index] = category;
-                    if (!availableFolders.includes(category)) {
-                        availableFolders.push(category);
-                    }
-                    matchCount++;
-                }
+        try {
+            const rows = BatchImageData.parseCSV(csvText);
+            if (rows.length < 2 || rows[0].length < 3) throw new Error('Use a header and at least three columns: ID, image name, category.');
+            const changes = [];
+            for (const cols of rows.slice(1)) {
+                if (cols.length < 3 || !cols[1].trim() || !cols[2].trim()) throw new Error('Each row needs an image name and category.');
+                const name = cols[1].trim().toLowerCase();
+                const folder = BatchImageSort.validateFolderName(cols[2].trim());
+                imageTitles.forEach((title, index) => {
+                    if (title.toLowerCase() === name || imageFiles[index].name.toLowerCase() === name) changes.push({ index, folder });
+                });
             }
-        }
-
-        updateFolderDropdown();
-        updateUIForCurrentIndex();
-        showStatus(uploadStatus, `CSV Map Applied! Matched ${matchCount} images to categories.`, false);
+            if (!changes.length) throw new Error('No image names matched. Use the displayed image title or original filename in column two.');
+            changes.forEach(({ index, folder }) => { imageFolders[index] = folder; addFolderToAvailable(folder); });
+            updateFolderDropdown(); updateUIForCurrentIndex();
+            showStatus(uploadStatus, `CSV map applied. Matched ${new Set(changes.map(change => change.index)).size} images to categories.`);
+        } catch (error) { showStatus(uploadStatus, `Invalid CSV: ${error.message}`, true); }
     }
 
     function handleControlsChange(e) {
@@ -951,6 +952,7 @@ document.addEventListener('DOMContentLoaded', () => {
         updatePaddingControlState();
         updateSquircleControlState();
         renderPreview();
+        workspace?.syncSettings();
     }
 
     function updateSizeUnitLabels() {
@@ -1105,6 +1107,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!blob) {
             throw new Error(`This browser could not encode ${formatLabel(format)}.`);
         }
+        if (blob.type !== format) throw new Error(`${formatLabel(format)} encoding is not supported by this browser. Choose PNG, JPG or WebP.`);
         return blob;
     }
 
@@ -1521,6 +1524,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function renderPaddingPreview() {
+        if (document.getElementById('batch-app')) return;
         const token = ++paddingPreviewToken;
         if (!usesCanvasExpansion(getTitleOptionsFromUI())) {
             paddingPreviewWrap.classList.add('hidden');
@@ -1756,6 +1760,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function applyWarmthOverlay(ctx, x, y, width, height, warmth) {
         if (!warmth) return;
+        // Overlay blending can otherwise turn fully transparent source pixels opaque.
+        const left = Math.floor(x), top = Math.floor(y);
+        const w = Math.min(Math.ceil(width), ctx.canvas.width - left);
+        const h = Math.min(Math.ceil(height), ctx.canvas.height - top);
+        const before = ctx.getImageData(left, top, w, h);
         const strength = Math.min(Math.abs(warmth) / 100, 1) * 0.18;
         ctx.save();
         ctx.globalCompositeOperation = 'overlay';
@@ -1764,167 +1773,148 @@ document.addEventListener('DOMContentLoaded', () => {
             : `rgba(64, 180, 255, ${strength})`;
         ctx.fillRect(x, y, width, height);
         ctx.restore();
+        const after = ctx.getImageData(left, top, w, h);
+        for (let i = 3; i < after.data.length; i += 4) after.data[i] = before.data[i];
+        ctx.putImageData(after, left, top);
     }
 
-    async function drawImageWithTitle(ctx, imageFile, title, options, sequenceIndex = 0) {
-        const drawableFile = await prepareFileForCanvas(imageFile);
-        return new Promise((resolve, reject) => {
-            const img = new Image();
-            // Use object URL
-            const url = URL.createObjectURL(drawableFile);
+    async function drawImageWithTitle(ctx, imageFile, title, options, sequenceIndex = 0, sourceImage = null) {
+        const img = sourceImage || await loadImage(imageFile);
+        const imgW = img.naturalWidth || img.width || 512;
+        const imgH = img.naturalHeight || img.height || 512;
+        const pad = getPaddingForImage(imgW, imgH, options);
+        const contentW = imgW + pad.padLeft + pad.padRight;
+        const contentH = imgH + pad.padTop + pad.padBottom;
 
-            img.onload = async () => {
-                try {
-                const imgW = img.naturalWidth || img.width || 512;
-                const imgH = img.naturalHeight || img.height || 512;
-                const pad = getPaddingForImage(imgW, imgH, options);
-                const contentW = imgW + pad.padLeft + pad.padRight;
-                const contentH = imgH + pad.padTop + pad.padBottom;
+        if (ctx === previewCtx) {
+            updatePaddingHint(imgW, imgH, pad, options);
+        }
 
-                if (ctx === previewCtx) {
-                    updatePaddingHint(imgW, imgH, pad, options);
-                }
+        let sizeScale = 1;
+        if (options.relativeSize) {
+            sizeScale = imgW / RELATIVE_SIZE_REFERENCE_WIDTH;
+        }
 
-                let sizeScale = 1;
-                if (options.relativeSize) {
-                    sizeScale = imgW / RELATIVE_SIZE_REFERENCE_WIDTH;
-                }
+        const titleActive = !!options.addTitle;
+        let headerHeight = 0;
+        if (titleActive && (options.mode === 'add-space' || options.mode === 'bleed')) {
+            headerHeight = Math.max(1, Math.round(options.headerHeight * sizeScale));
+        }
 
-                const titleActive = !!options.addTitle;
-                let headerHeight = 0;
-                if (titleActive && (options.mode === 'add-space' || options.mode === 'bleed')) {
-                    headerHeight = Math.max(1, Math.round(options.headerHeight * sizeScale));
-                }
+        ctx.canvas.width = contentW;
+        ctx.canvas.height = (titleActive && options.mode === 'add-space') ? contentH + headerHeight : contentH;
 
-                ctx.canvas.width = contentW;
-                ctx.canvas.height = (titleActive && options.mode === 'add-space') ? contentH + headerHeight : contentH;
+        const isBelow = options.position === 'below';
+        const imageX = pad.padLeft;
+        let imageY = pad.padTop;
+        if (titleActive && options.mode === 'add-space' && !isBelow) {
+            imageY = headerHeight + pad.padTop;
+        }
 
-                const isBelow = options.position === 'below';
-                const imageX = pad.padLeft;
-                let imageY = pad.padTop;
-                if (titleActive && options.mode === 'add-space' && !isBelow) {
-                    imageY = headerHeight + pad.padTop;
-                }
+        const squircle = pad.squircle;
+        const boxW = squircle ? squircle.badgeSize : imgW;
+        const boxH = squircle ? squircle.badgeSize : imgH;
+        const boxX = squircle ? imageX - (pad.squirclePad?.padLeft || 0) : imageX;
+        const boxY = squircle ? imageY - (pad.squirclePad?.padTop || 0) : imageY;
+        const contentTop = (titleActive && options.mode === 'add-space' && !isBelow) ? headerHeight : 0;
+        const contentBottom = (titleActive && options.mode === 'add-space' && isBelow) ? contentH : ctx.canvas.height;
 
-                const squircle = pad.squircle;
-                const boxW = squircle ? squircle.badgeSize : imgW;
-                const boxH = squircle ? squircle.badgeSize : imgH;
-                const boxX = squircle ? imageX - (pad.squirclePad?.padLeft || 0) : imageX;
-                const boxY = squircle ? imageY - (pad.squirclePad?.padTop || 0) : imageY;
-                const contentTop = (titleActive && options.mode === 'add-space' && !isBelow) ? headerHeight : 0;
-                const contentBottom = (titleActive && options.mode === 'add-space' && isBelow) ? contentH : ctx.canvas.height;
-
-                fillExpandedCanvas(ctx, options, {
-                    canvasW: ctx.canvas.width,
-                    canvasH: ctx.canvas.height,
-                    boxX,
-                    boxY,
-                    boxW,
-                    boxH,
-                    contentTop,
-                    contentBottom
-                });
-
-                if (options.addSquircle && squircle) {
-                    await drawSquircleShape(
-                        ctx,
-                        boxX + squircle.outer,
-                        boxY + squircle.outer,
-                        squircle.size,
-                        options.squircleColor || '#8b5cf6'
-                    );
-                }
-
-                if (options.fillAlphaBackground) {
-                    ctx.fillStyle = options.alphaBackgroundColor || '#FFFFFF';
-                    ctx.fillRect(imageX, imageY, imgW, imgH);
-                }
-
-                if (!titleActive) {
-                    drawAdjustedImage(ctx, img, imageX, imageY, imgW, imgH, options.adjustments);
-                } else {
-                    const scaledTextOffset = options.textOffset * sizeScale;
-                    const scaledFontSize = Math.max(1, options.fontSize * sizeScale);
-
-                    if (options.mode === 'add-space') {
-                        const headerY = isBelow ? contentH : 0;
-                        ctx.fillStyle = options.bgColor;
-                        ctx.fillRect(0, headerY, ctx.canvas.width, headerHeight);
-                        drawAdjustedImage(ctx, img, imageX, imageY, imgW, imgH, options.adjustments);
-                    } else {
-                        drawAdjustedImage(ctx, img, imageX, imageY, imgW, imgH, options.adjustments);
-                        if (options.mode === 'bleed') {
-                            const rectY = isBelow ? ctx.canvas.height - headerHeight : 0;
-                            ctx.fillStyle = options.bgColor;
-                            ctx.fillRect(0, rectY, ctx.canvas.width, headerHeight);
-                        }
-                    }
-
-                    let finalFontSize = scaledFontSize;
-                    if (options.autoScale) {
-                        const maxW = ctx.canvas.width * 0.9;
-                        let testSize = scaledFontSize;
-                        ctx.font = `bold ${testSize}px Inter, sans-serif`;
-                        while (ctx.measureText(title).width > maxW && testSize > 10) {
-                            testSize -= 2;
-                            ctx.font = `bold ${testSize}px Inter, sans-serif`;
-                        }
-                        finalFontSize = testSize;
-                    }
-
-                    ctx.font = `bold ${finalFontSize}px Inter, sans-serif`;
-                    ctx.fillStyle = options.textColor;
-                    ctx.textAlign = 'center';
-                    ctx.textBaseline = 'middle';
-
-                    if (options.mode === 'overlay') {
-                        ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
-                        ctx.shadowBlur = 8 * sizeScale;
-                    }
-
-                    let textY;
-                    if (options.mode === 'overlay') {
-                        textY = ctx.canvas.height * (options.textYPercent / 100);
-                    } else if (options.mode === 'add-space') {
-                        const headerY = isBelow ? contentH : 0;
-                        textY = headerY + (headerHeight / 2);
-                    } else { // bleed
-                        const rectY = isBelow ? ctx.canvas.height - headerHeight : 0;
-                        textY = rectY + (headerHeight / 2) + scaledTextOffset;
-                    }
-
-                    ctx.fillText(title, ctx.canvas.width / 2, textY);
-                    ctx.shadowColor = 'transparent';
-                    ctx.shadowBlur = 0;
-                }
-
-                if (options.addNumbers) {
-                    drawSequenceNumber(ctx, options, sequenceIndex, {
-                        imgW,
-                        imgH,
-                        headerHeight,
-                        sizeScale,
-                        titleActive,
-                        contentH
-                    });
-                }
-
-                URL.revokeObjectURL(url); // Clean up memory
-                resolve();
-                } catch (error) {
-                    URL.revokeObjectURL(url);
-                    reject(error);
-                }
-            };
-
-            img.onerror = (e) => {
-                console.error("DEBUG: Image load failed", e);
-                URL.revokeObjectURL(url); // Clean up memory
-                reject(new Error(`Could not load image: ${imageFile.name}`));
-            };
-
-            img.src = url;
+        fillExpandedCanvas(ctx, options, {
+            canvasW: ctx.canvas.width,
+            canvasH: ctx.canvas.height,
+            boxX,
+            boxY,
+            boxW,
+            boxH,
+            contentTop,
+            contentBottom
         });
+
+        if (options.addSquircle && squircle) {
+            await drawSquircleShape(
+                ctx,
+                boxX + squircle.outer,
+                boxY + squircle.outer,
+                squircle.size,
+                options.squircleColor || '#8b5cf6'
+            );
+        }
+
+        if (options.fillAlphaBackground) {
+            ctx.fillStyle = options.alphaBackgroundColor || '#FFFFFF';
+            ctx.fillRect(imageX, imageY, imgW, imgH);
+        }
+
+        if (!titleActive) {
+            drawAdjustedImage(ctx, img, imageX, imageY, imgW, imgH, options.adjustments);
+        } else {
+            const scaledTextOffset = options.textOffset * sizeScale;
+            const scaledFontSize = Math.max(1, options.fontSize * sizeScale);
+
+            if (options.mode === 'add-space') {
+                const headerY = isBelow ? contentH : 0;
+                ctx.fillStyle = options.bgColor;
+                ctx.fillRect(0, headerY, ctx.canvas.width, headerHeight);
+                drawAdjustedImage(ctx, img, imageX, imageY, imgW, imgH, options.adjustments);
+            } else {
+                drawAdjustedImage(ctx, img, imageX, imageY, imgW, imgH, options.adjustments);
+                if (options.mode === 'bleed') {
+                    const rectY = isBelow ? ctx.canvas.height - headerHeight : 0;
+                    ctx.fillStyle = options.bgColor;
+                    ctx.fillRect(0, rectY, ctx.canvas.width, headerHeight);
+                }
+            }
+
+            let finalFontSize = scaledFontSize;
+            if (options.autoScale) {
+                const maxW = ctx.canvas.width * 0.9;
+                let testSize = scaledFontSize;
+                ctx.font = `bold ${testSize}px Inter, sans-serif`;
+                while (ctx.measureText(title).width > maxW && testSize > 10) {
+                    testSize -= 2;
+                    ctx.font = `bold ${testSize}px Inter, sans-serif`;
+                }
+                finalFontSize = testSize;
+            }
+
+            ctx.font = `bold ${finalFontSize}px Inter, sans-serif`;
+            ctx.fillStyle = options.textColor;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            if (options.mode === 'overlay') {
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+                ctx.shadowBlur = 8 * sizeScale;
+            }
+
+            let textY;
+            if (options.mode === 'overlay') {
+                textY = ctx.canvas.height * (options.textYPercent / 100);
+            } else if (options.mode === 'add-space') {
+                const headerY = isBelow ? contentH : 0;
+                textY = headerY + (headerHeight / 2);
+            } else { // bleed
+                const rectY = isBelow ? ctx.canvas.height - headerHeight : 0;
+                textY = rectY + (headerHeight / 2) + scaledTextOffset;
+            }
+
+            ctx.fillText(title, ctx.canvas.width / 2, textY);
+            ctx.shadowColor = 'transparent';
+            ctx.shadowBlur = 0;
+        }
+
+        if (options.addNumbers) {
+            drawSequenceNumber(ctx, options, sequenceIndex, {
+                imgW,
+                imgH,
+                headerHeight,
+                sizeScale,
+                titleActive,
+                contentH
+            });
+        }
+
+        return { x: imageX, y: imageY, width: imgW, height: imgH };
     }
 
     function drawSequenceNumber(ctx, options, sequenceIndex, layout) {
@@ -1933,7 +1923,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const canvasH = ctx.canvas.height;
         const offset = Math.max(0, options.numberOffset * sizeScale);
         const fontSize = Math.max(1, options.numberSize * sizeScale);
-        const numberText = String((options.numberStart || 1) + sequenceIndex);
+        const numberText = String((options.numberStart ?? 1) + sequenceIndex);
         const corner = options.numberCorner || 'bottom-left';
         const isTop = corner.startsWith('top');
         const isLeft = corner.endsWith('left');
@@ -1980,6 +1970,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function updateUIForCurrentIndex() {
+        workspace?.update();
         if (imageFiles.length === 0) return;
         imageCounter.textContent = `${currentIndex + 1} / ${imageFiles.length}`;
         titleInput.value = imageTitles[currentIndex];
@@ -1989,13 +1980,53 @@ document.addEventListener('DOMContentLoaded', () => {
         renderPreview();
     }
 
-    async function renderPreview() {
-        renderPaddingPreview();
-        if (imageFiles.length === 0) return;
+    function renderPreview() {
+        ++previewToken;
+        clearTimeout(previewTimer);
+        if (!imageFiles.length) return;
+        workspace?.busy();
+        previewTimer = setTimeout(runSelectedPreview, 60);
+    }
+
+    function previewSource(file) {
+        if (!previewSources.has(file)) {
+            // At most the current working image and its original are retained.
+            if (previewSources.size >= 2) previewSources.delete(previewSources.keys().next().value);
+            previewSources.set(file, loadImage(file));
+        }
+        return previewSources.get(file);
+    }
+
+    async function runSelectedPreview() {
+        if (previewRunning || !imageFiles.length) return;
+        previewRunning = true;
+        const token = previewToken;
+        const index = currentIndex;
+        const file = imageFiles[index];
+        const originalFile = originalImageFiles[index] || file;
+        const title = imageTitles[index];
+        const options = getTitleOptionsFromUI();
+        const passthrough = isPassthroughExportFormat(exportFormatSelect.value);
         try {
-            await drawImageWithTitle(previewCtx, imageFiles[currentIndex], imageTitles[currentIndex], getTitleOptionsFromUI(), currentIndex);
+            const source = await previewSource(file);
+            const original = originalFile === file ? source : await previewSource(originalFile);
+            if (token !== previewToken) return;
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            let layout;
+            if (passthrough) {
+                canvas.width = source.width; canvas.height = source.height;
+                ctx.drawImage(source, 0, 0);
+                layout = { x: 0, y: 0, width: source.width, height: source.height };
+            } else layout = await drawImageWithTitle(ctx, file, title, options, index, source);
+            if (token !== previewToken) return;
+            updatePaddingHint(source.width, source.height, getPaddingForImage(source.width, source.height, options), options);
+            workspace?.previewReady({ source, original, canvas, layout, file, crop: cropRegions.get(file) });
         } catch (error) {
-            showStatus(exportStatus, `Error: ${error.message}`, true);
+            if (token === previewToken) workspace?.previewError(error.message);
+        } finally {
+            previewRunning = false;
+            if (token !== previewToken && imageFiles.length) previewTimer = setTimeout(runSelectedPreview, 0);
         }
     }
 
@@ -2045,6 +2076,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (imageFiles.length === 0) return;
 
         exportBtn.disabled = true;
+        exportBtn.dataset.busy = 'true';
         exportBtn.textContent = 'Processing...';
         showStatus(exportStatus, `Processing ${imageFiles.length} files...`, false, true);
 
@@ -2071,8 +2103,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     const ext = getFileExtension(format, file);
                     const finalName = generateFilename(i, imageTitles[i], ext);
 
-                    output.addFile(imageFolders[i], finalName, blob);
+                    output.addFile(document.getElementById('preserve-folders-toggle').checked ? imageFolders[i] : '(Root)', finalName, blob);
                     successCount++;
+                    if (i % 8 === 0) await yieldToUI();
 
                     if (!passthrough) {
                         processCtx.clearRect(0, 0, processCanvas.width, processCanvas.height);
@@ -2099,6 +2132,7 @@ document.addEventListener('DOMContentLoaded', () => {
             showStatus(exportStatus, `Error: ${error.message}`, true);
         } finally {
             exportBtn.disabled = false;
+            delete exportBtn.dataset.busy;
             updateDownloadButtonLabels();
         }
     }
@@ -2122,7 +2156,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            const blob = await encodeCanvasToBlob(previewCanvas, format, compression);
+            // A pending or downsampled preview must never determine download pixels.
+            const canvas = document.createElement('canvas');
+            await drawImageWithTitle(canvas.getContext('2d'), file, imageTitles[currentIndex], getTitleOptionsFromUI(), currentIndex);
+            const blob = await encodeCanvasToBlob(canvas, format, compression);
             await safeDownload(blob, finalName);
         } catch (err) {
             showStatus(exportStatus, `Error: ${err.message}`, true);
@@ -2223,18 +2260,19 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function handleAddFolder() {
-        const newFolderName = newFolderInput.value.trim();
-        if (newFolderName && !availableFolders.includes(newFolderName)) {
-            availableFolders.push(newFolderName);
+        if (!imageFiles.length) return;
+        try {
+            const name = BatchImageSort.validateFolderName(newFolderInput.value);
+            if (!availableFolders.some(folder => folder.toLowerCase() === name.toLowerCase())) availableFolders.push(name);
             updateFolderDropdown();
-            folderSelect.value = newFolderName;
-            handleFolderAssignment();
-            newFolderInput.value = '';
-        }
+            folderSelect.value = availableFolders.find(folder => folder.toLowerCase() === name.toLowerCase());
+            handleFolderAssignment(); newFolderInput.value = '';
+        } catch (error) { showStatus(exportStatus, error.message, true); }
     }
 
     function handleFolderAssignment() {
         if (imageFiles.length > 0) imageFolders[currentIndex] = folderSelect.value;
+        workspace?.update();
     }
 
     function updateFolderDropdown() {
@@ -2260,8 +2298,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function handleKeyPress(e) {
-        if (fastSorter.isOpen()) return;
-        if (editorSection.classList.contains('hidden') || document.activeElement.tagName === 'INPUT' || !gridPopup.classList.contains('hidden') || !downscalePopup.classList.contains('hidden') || !upscalePopup.classList.contains('hidden') || !colourMatchPopup.classList.contains('hidden')) { return; }
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat || fastSorter.isOpen()) return;
+        if (e.target.closest('input, textarea, select, [contenteditable="true"], [role="tablist"], [role="separator"]') || document.querySelector('.popup-overlay:not(.hidden)')) return;
         if (e.key === 'ArrowLeft') { e.preventDefault(); navigatePrev(); }
         else if (e.key === 'ArrowRight') { e.preventDefault(); navigateNext(); }
     }
@@ -2344,10 +2382,21 @@ document.addEventListener('DOMContentLoaded', () => {
             li.classList.add('reorder-item');
             li.draggable = true;
 
-            li.innerHTML = `
-                <span style="pointer-events:none;">${file.name}${imageFolders[index] && imageFolders[index] !== '(Root)' ? ` <span style="color:var(--text-muted);">(${imageFolders[index]})</span>` : ''}</span>
-                <span style="color:var(--text-secondary); pointer-events:none;">☰</span>
-            `;
+            const name = document.createElement('span');
+            name.textContent = `${file.name}${imageFolders[index] !== '(Root)' ? ` (${imageFolders[index]})` : ''}`;
+            name.style.pointerEvents = 'none';
+            li.append(name);
+            for (const [label, direction] of [['Move up', -1], ['Move down', 1]]) {
+                const button = document.createElement('button');
+                button.type = 'button'; button.className = 'mini-btn'; button.textContent = direction < 0 ? '↑' : '↓';
+                button.setAttribute('aria-label', `${label}: ${file.name}`);
+                button.addEventListener('click', () => {
+                    const from = Number(li.dataset.index);
+                    const to = from + direction;
+                    if (to >= 0 && to < imageFiles.length) { swapItems(from, to); button.focus(); }
+                });
+                li.append(button);
+            }
 
             addDragEvents(li);
             reorderList.appendChild(li);
@@ -2429,14 +2478,15 @@ document.addEventListener('DOMContentLoaded', () => {
             newImageFolders.push(imageFolders[oldIndex]);
         });
 
+        const selectedFile = imageFiles[currentIndex];
         // Update Global State
         imageFiles = newImageFiles;
         originalImageFiles = newOriginalFiles;
         imageTitles = newImageTitles;
         imageFolders = newImageFolders;
 
-        // Reset View
-        currentIndex = 0;
+        // Keep the selected image while its position changes.
+        currentIndex = Math.max(0, imageFiles.indexOf(selectedFile));
         updateUIForCurrentIndex();
 
         // Feedback
@@ -2794,8 +2844,12 @@ document.addEventListener('DOMContentLoaded', () => {
         downscaleErrorMessage.textContent = '';
 
         if (imageFiles.length > 0) {
-            const img = await loadImage(imageFiles[currentIndex]);
-            downscaleOriginalResolution.textContent = `Current Image: ${img.width} x ${img.height} px`;
+            try {
+                const img = await loadImage(imageFiles[currentIndex]);
+                downscaleOriginalResolution.textContent = `Current Image: ${img.width} x ${img.height} px`;
+            } catch {
+                downscaleOriginalResolution.textContent = 'Current image cannot be decoded. Damaged files will be skipped.';
+            }
         }
 
         document.body.classList.add('popup-open');
@@ -2849,7 +2903,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function handleAspectRatioInputChange(source) {
         if (!downscaleAspectLockToggle.checked || imageFiles.length === 0) return;
-        const img = await loadImage(imageFiles[currentIndex]);
+        let img;
+        try { img = await loadImage(imageFiles[currentIndex]); } catch { return; }
         const aspectRatio = img.width / img.height;
         const w = parseInt(downscaleWidthInput.value, 10);
         const h = parseInt(downscaleHeightInput.value, 10);
@@ -2880,10 +2935,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
         console.log(`DEBUG: Downscale Start. Mode: ${resizeMode}, Format: ${format}`);
 
+        let skipped = 0;
         try {
             for (let i = 0; i < imageFiles.length; i++) {
                 showStatus(downscaleStatus, `Converting ${i + 1}/${imageFiles.length}...`, false);
 
+                try {
                 const sourceOptions = getTitleOptionsFromUI();
                 sourceOptions.addTitle = applyTitles;
                 const sourceImage = await getProcessedImage(imageFiles[i], imageTitles[i], sourceOptions, i);
@@ -2899,6 +2956,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     targetHeight = parseInt(downscaleHeightInput.value, 10);
                 }
 
+                if (!Number.isFinite(targetWidth) || !Number.isFinite(targetHeight) || targetWidth <= 0 || targetHeight <= 0) throw new Error('Enter positive output dimensions.');
+                if (resizeMode === 'dimensions' && downscaleAspectLockToggle.checked) {
+                    const factor = Math.min(targetWidth / sourceImage.width, targetHeight / sourceImage.height);
+                    targetWidth = Math.max(1, Math.round(sourceImage.width * factor));
+                    targetHeight = Math.max(1, Math.round(sourceImage.height * factor));
+                }
                 processCanvas.width = Math.round(targetWidth);
                 processCanvas.height = Math.round(targetHeight);
                 const fitMode = downscaleAspectLockToggle.checked ? 'stretch' : downscaleFitSelect.value;
@@ -2932,10 +2995,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 const finalName = `${downscaleExportBase(i, imageTitles[i])}${ext}`;
 
                 output.addFile(useSubfolders ? imageFolders[i] : '(Root)', finalName, blob);
+                } catch (error) { skipped++; showStatus(downscaleErrorMessage, `Skipped ${imageFiles[i].name}: ${error.message}`, true); }
+                await yieldToUI();
             }
 
             await output.download('batch_converted_images.zip');
-            showStatus(downscaleStatus, `Download Started!`, false, false);
+            showStatus(downscaleStatus, `Download Started!${skipped ? ` (${skipped} skipped)` : ''}`, false, false);
 
         } catch (error) {
             console.error('DEBUG: Downscale Error', error);
@@ -3183,7 +3248,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function handleUpscaleAspectInputChange(source) {
         if (!upscaleAspectLockToggle.checked || imageFiles.length === 0) return;
-        const img = await loadImage(imageFiles[currentIndex]);
+        let img;
+        try { img = await loadImage(imageFiles[currentIndex]); } catch { return; }
         const aspectRatio = img.width / img.height;
         const w = parseInt(upscaleWidthInput.value, 10);
         const h = parseInt(upscaleHeightInput.value, 10);
@@ -3647,14 +3713,14 @@ document.addEventListener('DOMContentLoaded', () => {
             imageFolders.push("(Root)");
 
             currentIndex = imageFiles.length - 1;
-            setupEditor();
+            setupEditor(false);
             updateUIForCurrentIndex();
 
             setColourMatchProgress(100, 'Added to manager');
             showStatus(colourMatchStatus, `Added "${exportResult.fileName}" to the image manager.`, false);
             showStatus(uploadStatus, `Added "${exportResult.fileName}" from colour match.`, false);
             closeColourMatchModal();
-            editorSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            workspace?.setTool('edit');
         } catch (error) {
             console.error('Colour match send error:', error);
             showStatus(colourMatchStatus, `Error: ${error.message}`, true);
@@ -3981,7 +4047,7 @@ document.addEventListener('DOMContentLoaded', () => {
             numberCorner: numberCornerSelect.value,
             numberOffset: parseInt(numberOffsetSlider.value, 10),
             numberSize: parseInt(numberSizeSlider.value, 10),
-            numberStart: parseInt(numberStartInput.value, 10) || 1,
+            numberStart: Number.isFinite(parseInt(numberStartInput.value, 10)) ? parseInt(numberStartInput.value, 10) : 1,
             numberColor: numberColorPicker.value,
             addPadding: addPaddingToggle.checked,
             fitAspect: fitAspectToggle.checked,
@@ -4095,6 +4161,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ? ' — original names removed for the whole batch'
             : '';
         namingExampleText.textContent = `Example: ${exampleName}${passthroughHint}${renameHint}`;
+        workspace?.syncSettings();
     }
 
     // --- Batch Fast Crop Logic ---
@@ -4113,12 +4180,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function closeCropModal() {
         isCropMode = false;
+        cancelCropGesture();
         document.body.classList.remove('popup-open');
         cropPopup.classList.add('hidden');
         updateUIForCurrentIndex(); // Ensure main UI stays in sync
+        activeCropImage = null; activeCropSource = null;
     }
 
     async function loadCropImage(index) {
+        cropCanvas.dataset.ready = 'false';
         const isLast = index === imageFiles.length - 1;
         cropProgressText.textContent = `Image ${index + 1} of ${imageFiles.length}`;
         if (isLast && cropAppliedOnLast) {
@@ -4127,9 +4197,11 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const sourceFile = (isLast && cropAppliedOnLast) ? imageFiles[index] : originalImageFiles[index];
             activeCropImage = await loadImage(sourceFile);
+            activeCropSource = sourceFile;
             resizeCropCanvas();
             renderCropUI();
             updateCropNavigationUI();
+            cropCanvas.dataset.ready = 'true';
         } catch (err) {
             console.error(err);
         }
@@ -4231,8 +4303,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function handleCropMouseDown(e) {
         const rect = cropCanvas.getBoundingClientRect();
-        cropStart.x = e.clientX - rect.left;
-        cropStart.y = e.clientY - rect.top;
+        cropStart.x = (e.clientX - rect.left) * cropCanvas.width / rect.width;
+        cropStart.y = (e.clientY - rect.top) * cropCanvas.height / rect.height;
         cropEnd.x = cropStart.x;
         cropEnd.y = cropStart.y;
         isDraggingCrop = true;
@@ -4241,8 +4313,8 @@ document.addEventListener('DOMContentLoaded', () => {
     function handleCropMouseMove(e) {
         if (!isDraggingCrop) return;
         const rect = cropCanvas.getBoundingClientRect();
-        let curX = e.clientX - rect.left;
-        let curY = e.clientY - rect.top;
+        let curX = (e.clientX - rect.left) * cropCanvas.width / rect.width;
+        let curY = (e.clientY - rect.top) * cropCanvas.height / rect.height;
 
         // Constrain to canvas
         curX = Math.max(0, Math.min(curX, cropCanvas.width));
@@ -4325,7 +4397,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const blob = await encodeCanvasToBlob(offscreenCanvas, format, compression);
         
         const originalFile = imageFiles[index];
-        const newFile = new File([blob], originalFile.name, { type: format });
+        const newFile = new File([blob], originalFile.name.replace(/\.[^.]+$/, getFileExtension(format)), { type: format });
+        const parentRegion = cropRegions.get(activeCropSource);
+        const regionScaleX = parentRegion ? parentRegion.width / activeCropImage.width : 1;
+        const regionScaleY = parentRegion ? parentRegion.height / activeCropImage.height : 1;
+        cropRegions.set(newFile, {
+            x: (parentRegion?.x || 0) + x * regionScaleX,
+            y: (parentRegion?.y || 0) + y * regionScaleY,
+            width: w * regionScaleX,
+            height: h * regionScaleY
+        });
         
         // Update state
         imageFiles[index] = newFile;
@@ -4352,4 +4433,16 @@ document.addEventListener('DOMContentLoaded', () => {
             loadCropImage(cropIndex);
         }
     }
+    workspace = BatchWorkspace.mount({
+        getState: () => ({ files: imageFiles, folders: imageFolders, index: currentIndex }),
+        select: index => {
+            if (index < 0 || index >= imageFiles.length) return;
+            currentIndex = index; updateUIForCurrentIndex();
+        },
+        importFiles,
+        clear: clearBatch,
+        loadImage,
+        filename: index => generateFilename(index, imageTitles[index] || 'Image Name', getFileExtension(exportFormatSelect.value, imageFiles[index]))
+    });
+
 });
