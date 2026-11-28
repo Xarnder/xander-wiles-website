@@ -3,11 +3,13 @@ import { getAuth, GoogleAuthProvider, signInWithRedirect, signInWithPopup, getRe
 import { getFirestore, collection, addDoc, setDoc, onSnapshot, query, where, doc, updateDoc, deleteDoc, getDocs, writeBatch } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 import { firebaseConfig } from './firebase-config.js';
-import { isOwner, watchLaterRedirect } from './recommendations-model.mjs';
+import { isOwner, watchLaterRedirect, youtubeSearchUrl } from './recommendations-model.mjs';
 import { createPrivateEditor } from './private-editor.mjs';
 import { cleanTitle, getVideoData } from './youtube-title.mjs';
 import { mountCompactMobile } from './compact-mobile.mjs';
 import { POSTER_PLACEHOLDER, setPosterImage } from './poster-images.mjs';
+import { getMediaMetadata } from './media-metadata.mjs';
+import { mountCsvImport } from './csv-import.mjs';
 
 
 const app = initializeApp(firebaseConfig);
@@ -362,7 +364,7 @@ const batchPeopleToggles = document.getElementById('batch-people-toggles');
 const saveBatchPeopleBtn = document.getElementById('save-batch-people-btn');
 
 const modeDescriptions = {
-    watch: 'Open a title to watch its trailer.',
+    watch: 'Open a title to search YouTube and choose a video.',
     edit: 'Open a title to edit its details.',
     organize: 'Drag titles between tiers.',
     select: 'Select titles for bulk actions.',
@@ -551,7 +553,7 @@ if (openRenameGenreModalBtn) {
         if (genres.size === 0) return showAlert("Rename Genre", "No genres found to rename.");
 
         const sortedGenres = Array.from(genres).sort();
-        renameGenreSelect.innerHTML = sortedGenres.map(g => `<option value="${g}">${g}</option>`).join('');
+        renameGenreSelect.replaceChildren(...sortedGenres.map(genre => new Option(genre, genre)));
         renameGenreNewNameInput.value = sortedGenres[0];
         renameGenreModal.classList.remove('hidden');
     });
@@ -1236,6 +1238,7 @@ onAuthStateChanged(auth, async (user) => {
         console.log(`[Auth] State change: ${user ? 'Logged In' : 'Logged Out'}`);
         if (isOwner(user)) {
             currentUser = user;
+            csvImport.syncOwner();
             mediaTypeSwitch.hidden = false;
 
             // Immediate UI Transition
@@ -1264,6 +1267,7 @@ onAuthStateChanged(auth, async (user) => {
             loadData();
         } else {
             currentUser = null;
+            csvImport.syncOwner();
             mediaTypeSwitch.hidden = true;
             if (loginOverlay) loginOverlay.classList.remove('hidden');
             if (document.getElementById('user-info')) document.getElementById('user-info').classList.add('hidden');
@@ -1489,37 +1493,7 @@ async function handleSingleAdd() {
     await proceedWithSingleAdd(url);
 }
 
-async function getMovieScores(title, { type, year } = {}) {
-    try {
-        const apiKey = "6fda8b50";
-        logDebug(`Fetching OMDb scores for: "${title}" using key: ${apiKey}`);
-        const params = new URLSearchParams({ t: title, apikey: apiKey });
-        if (type) params.set('type', type === 'tv' ? 'series' : 'movie');
-        if (year) params.set('y', year);
-        const response = await fetch(`https://www.omdbapi.com/?${params}`, { signal: AbortSignal.timeout(8000) });
-        if (!response.ok) throw new Error('Score lookup unavailable');
-        const data = await response.json();
-        
-        logDebug(`OMDb Response: ${JSON.stringify(data)}`, data.Response === "False");
-
-        if (data.Response === "True") {
-            let rtScore = "N/A";
-            if (data.Ratings) {
-                const rtRating = data.Ratings.find(r => r.Source === "Rotten Tomatoes");
-                if (rtRating) rtScore = rtRating.Value;
-            }
-            return {
-                imdbScore: data.imdbRating && data.imdbRating !== "N/A" ? data.imdbRating : "N/A",
-                rtScore: rtScore,
-                omdbPoster: data.Poster && data.Poster !== "N/A" ? data.Poster : null
-            };
-        }
-    } catch (err) {
-        logDebug(`OMDb Fetch Error: ${err.message}`, true);
-        console.error("OMDb API Error:", err);
-    }
-    return { imdbScore: "N/A", rtScore: "N/A", omdbPoster: null };
-}
+const getMovieScores = getMediaMetadata;
 
 if (backfillScoresBtn) {
     backfillScoresBtn.addEventListener('click', async () => {
@@ -2219,17 +2193,17 @@ function renderCard(id, data, autoAppend = true) {
                 : '<span class="badge first-watch-badge">FIRST WATCH</span>'}
         <div class="card-info">
             <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 5px;">
-                <h4 class="card-title" style="flex: 1;">${displayTitle}</h4>
+                <h4 class="card-title" style="flex: 1;"></h4>
                 <span class="card-added-time" style="font-size: 9px; opacity: 0.5; white-space: nowrap; margin-top: 2px;">${timeAgo(data.timestamp)}</span>
             </div>
             <span class="card-year"></span>
             <div class="card-secondary-meta" style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 4px;">
-                <p style="margin:0; font-size:10px; color:#aaa;">${data.watchWith ? 'With: ' + data.watchWith : 'Solo'}</p>
-                <span class="card-genre">${data.genre || ''}</span>
+                <p style="margin:0; font-size:10px; color:#aaa;"></p>
+                <span class="card-genre"></span>
             </div>
         </div>
         <div class="card-actions">
-            <button class="action-btn copy-link-btn" title="Copy Link" onclick="event.stopPropagation(); copyToClipboard('${data.url}')">
+            <button class="action-btn copy-link-btn" title="Copy YouTube search link">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px;">
                     <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
                     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
@@ -2257,6 +2231,10 @@ function renderCard(id, data, autoAppend = true) {
             </button>
         </div>
     `;
+    card.querySelector('.card-title').textContent = displayTitle;
+    card.querySelector('.card-secondary-meta p').textContent = data.watchWith ? 'With: ' + data.watchWith : 'Solo';
+    card.querySelector('.card-genre').textContent = data.genre || '';
+    card.querySelector('.copy-link-btn').onclick = event => { event.stopPropagation(); window.copyToClipboard(youtubeSearchUrl(data)); };
     card.querySelector('.card-year').textContent = data.year || '';
     setPosterImage(card.querySelector('img'), data.thumb, `${displayTitle} poster`);
     card.addEventListener('keydown', event => {
@@ -2280,7 +2258,7 @@ function renderCard(id, data, autoAppend = true) {
             return;
         }
         if (appMode === 'watch') {
-            window.open(data.url, '_blank');
+            window.open(youtubeSearchUrl(data), '_blank', 'noopener,noreferrer');
         } else {
             // Edit Mode or others
             openEditModal(id, data);
@@ -2957,3 +2935,5 @@ if (restoreBtn && restoreFileInput) {
     });
     restoreFileInput.addEventListener('change', handleFileImport);
 }
+
+const csvImport = mountCsvImport({ db, getUser: () => currentUser, defaultDestination: () => 'private' });

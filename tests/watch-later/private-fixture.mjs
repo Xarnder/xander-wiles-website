@@ -93,3 +93,13 @@ export const writeBatch = () => {
     return { update: (...args) => operations.push(() => updateDoc(...args)), delete: (...args) => operations.push(() => deleteDoc(...args)), commit: async () => { for (const operation of operations) await operation(); } };
 };
 export const serverTimestamp = () => 123;
+
+export const runTransaction = async (_db, callback) => {
+    const operations = [];
+    const result = await callback({
+        get: async ref => ({ exists: () => records[ref.name].some(record => record.id === ref.id) }),
+        set: (ref, payload) => operations.push(() => setDoc(ref, payload)),
+    });
+    for (const operation of operations) await operation();
+    return result;
+};

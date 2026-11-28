@@ -23,16 +23,15 @@ export function mountMediaEditor() {
                     Everything in this form will be public when you publish.
                 </p>
                 <label
-                    >YouTube trailer <span>(required)</span
+                    >YouTube trailer or search <span>(optional)</span
                     ><input
                         name="trailerUrl"
-                        required
                         aria-describedby="trailer-title-status"
                         type="url"
                         maxlength="2048"
                         placeholder="https://www.youtube.com/watch?v=…"
                 /></label>
-                <small id="trailer-title-status" role="status"></small>
+                <small id="trailer-title-status" role="status">Leave blank to search YouTube by title and choose a video.</small>
                 <label
                     >Title
                     <input
@@ -91,8 +90,7 @@ export function mountMediaEditor() {
                                 maxlength="2048"
                                 placeholder="https://…"
                             /><small
-                                >Use an HTTPS image. A trailer thumbnail is used if you
-                                leave this blank.</small
+                                >Leave blank to find the poster automatically using IMDb data from OMDb.</small
                             ></label
                         >
                         <label
@@ -154,11 +152,12 @@ export function bindTitleAutofill(editor, canEdit) {
     const trailer = form.elements.namedItem('trailerUrl');
     const status = document.getElementById('trailer-title-status');
     let lookup, autoTitle = '';
-    const reset = () => { lookup?.abort(); lookup = null; autoTitle = ''; status.textContent = ''; };
+    const hint = 'Leave blank to search YouTube by title and choose a video.';
+    const reset = () => { lookup?.abort(); lookup = null; autoTitle = ''; status.textContent = hint; };
     form.addEventListener('reset', reset);
     editor.addEventListener('close', reset);
     trailer.addEventListener('input', async () => {
-        lookup?.abort(); lookup = null; status.textContent = '';
+        lookup?.abort(); lookup = null; status.textContent = hint;
         if (!editor.open || !canEdit() || (title.value.trim() && title.value !== autoTitle)) return;
         const id = youtubeId(trailer.value.trim());
         if (!id) return;

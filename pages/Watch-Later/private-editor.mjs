@@ -1,5 +1,5 @@
 import { mountMediaEditor, bindTitleAutofill, populateGenrePicker } from './media-editor.mjs';
-import { isOwner, youtubeId, safeImageUrl } from './recommendations-model.mjs';
+import { isOwner, youtubeId, safeImageUrl, isYoutubeSearch, youtubeSearchUrl } from './recommendations-model.mjs';
 import { applyEditorFieldOrder } from './editor-preferences.mjs';
 
 export function createPrivateEditor({ getUser, getItems, getTiers, getPeople, getScores, save, remove, onBulkImport }) {
@@ -69,7 +69,7 @@ export function createPrivateEditor({ getUser, getItems, getTiers, getPeople, ge
             const values = Object.fromEntries(new FormData(form));
             if (!values.title.trim()) throw new Error('Enter a title.');
             const video = youtubeId(values.trailerUrl);
-            if (!video) throw new Error('Use a valid HTTPS YouTube trailer link.');
+            if (values.trailerUrl && !video && !isYoutubeSearch(values.trailerUrl)) throw new Error('Use a valid HTTPS YouTube trailer link or search.');
             if (values.imageUrl && !safeImageUrl(values.imageUrl)) throw new Error('Use a valid HTTPS cover image URL.');
             if (!getTiers().some(t => t.id === values.tier)) throw new Error('Choose a tier.');
             const duplicate = getItems().find(entry => entry.id !== item?.id && (video ? youtubeId(entry.url) === video : entry.movieTitle?.toLowerCase() === values.title.trim().toLowerCase()));
@@ -81,7 +81,7 @@ export function createPrivateEditor({ getUser, getItems, getTiers, getPeople, ge
             let scores = sameTitle ? { imdbScore: item.imdbScore, rtScore: item.rtScore } : {};
             if (!sameTitle || !scores.imdbScore || !scores.rtScore || scores.imdbScore === 'N/A' || scores.rtScore === 'N/A') {
                 scoreStatus.textContent = 'Looking up IMDb and Rotten Tomatoes scores…';
-                const fetched = await getScores(values.title.trim(), { type: values.type, year: values.year });
+                const fetched = await getScores(values.title.trim(), { type: values.type, year: values.year, imdbId: sameTitle ? item?.imdbId : undefined });
                 scores = {
                     imdbScore: fetched.imdbScore !== 'N/A' ? fetched.imdbScore : scores.imdbScore,
                     rtScore: fetched.rtScore !== 'N/A' ? fetched.rtScore : scores.rtScore,
@@ -91,7 +91,8 @@ export function createPrivateEditor({ getUser, getItems, getTiers, getPeople, ge
             if (!isOwner(getUser()) || getUser().uid !== ownerId) return;
             await save(item?.id || newId, {
                 movieTitle: values.title.trim(), type: values.type, tier: values.tier,
-                url: video ? `https://www.youtube.com/watch?v=${video}` : '',
+                url: video ? `https://www.youtube.com/watch?v=${video}` : youtubeSearchUrl(values),
+                imdbId: sameTitle ? item?.imdbId || '' : '',
                 thumb: values.imageUrl || safeImageUrl(scores.omdbPoster) || (video ? `https://i.ytimg.com/vi/${video}/hqdefault.jpg` : ''),
                 imageUrl: values.imageUrl, genre: values.genre.trim(), year: values.year,
                 note: values.note.trim(), rank: Number(values.rank),

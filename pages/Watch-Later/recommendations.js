@@ -28,6 +28,7 @@ import {
     watchLaterRedirect,
     safeImageUrl,
     youtubeId,
+    youtubeSearchUrl,
     recommendationPayload,
     filterRecommendations,
 } from './recommendations-model.mjs';
@@ -36,6 +37,8 @@ import { mountMediaEditor, bindTitleAutofill, populateGenrePicker } from './medi
 import { mountDiscoverMobile } from './discover-mobile.mjs';
 import { applyEditorFieldOrder } from './editor-preferences.mjs';
 import { setPosterImage } from './poster-images.mjs';
+import { getMediaMetadata } from './media-metadata.mjs';
+import { mountCsvImport } from './csv-import.mjs';
 mountMediaEditor();
 
 const app = initializeApp(firebaseConfig);
@@ -65,6 +68,8 @@ const compact = mountDiscoverMobile({
     editTitle: item => openEditor(item),
     resetSearch: () => { search = ''; $('search').value = ''; render(); },
 });
+
+const csvImport = mountCsvImport({ db, getUser: () => user, defaultDestination: () => type });
 
 const persistence = setPersistence(auth, browserLocalPersistence).catch(() => {
     $('account-status').textContent =
@@ -130,28 +135,21 @@ function card(item) {
     const meta = [item.year, item.genre].filter(Boolean).join(' · ');
     if (meta) body.append(element('p', 'card-meta', meta));
     if (item.note) body.append(element('p', 'card-note', item.note));
-    if (videoId || isOwner(user)) {
-        const actions = element('div', 'card-actions');
-        if (videoId) {
-            const link = element('a', 'trailer-link', 'Watch trailer');
-            link.href = `https://www.youtube.com/watch?v=${videoId}`;
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-            link.setAttribute(
-                'aria-label',
-                `Watch ${item.title} trailer (opens in a new tab)`,
-            );
-            actions.append(link);
-        }
-        if (isOwner(user)) {
-            const edit = element('button', 'edit-pick', 'Edit pick');
-            edit.type = 'button';
-            edit.setAttribute('aria-label', `Edit ${item.title}`);
-            edit.addEventListener('click', () => openEditor(item));
-            actions.append(edit);
-        }
-        body.append(actions);
+    const actions = element('div', 'card-actions');
+    const link = element('a', 'trailer-link', 'Search YouTube');
+    link.href = youtubeSearchUrl(item);
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.setAttribute('aria-label', `Search YouTube for ${item.title} and choose a video (opens in a new tab)`);
+    actions.append(link);
+    if (isOwner(user)) {
+        const edit = element('button', 'edit-pick', 'Edit pick');
+        edit.type = 'button';
+        edit.setAttribute('aria-label', `Edit ${item.title}`);
+        edit.addEventListener('click', () => openEditor(item));
+        actions.append(edit);
     }
+    body.append(actions);
     article.append(cover, body);
     return article;
 }
@@ -230,7 +228,7 @@ function subscribe() {
         'The next good watch is worth a moment.',
         true,
     );
-    // This page never reads watches, tiers, people, or any private document.
+    // Public browsing only subscribes to recommendations. Private imports are explicit owner actions.
     unsubscribe = onSnapshot(
         collection(db, PUBLIC_COLLECTION),
         (snapshot) => {
@@ -333,12 +331,18 @@ form.addEventListener('submit', async (event) => {
     $('form-error').hidden = true;
     try {
         const payload = recommendationPayload(
-            Object.fromEntries(new FormData(form)),
+            Object.fromEntries(new FormData(form)), { requireTrailer: false },
         );
         const duplicate = items.find(item => item.id !== editingId &&
             (payload.trailerUrl ? item.trailerUrl === payload.trailerUrl : item.title.toLowerCase() === payload.title.toLowerCase()));
         if (duplicate && !window.confirm(`“${duplicate.title}” is already in your recommendations. Save another copy?`)) return;
         setSaving(true);
+        const ownerId = user.uid;
+        if (!payload.imageUrl) {
+            const metadata = await getMediaMetadata(payload.title, payload);
+            payload.imageUrl = metadata.omdbPoster;
+        }
+        if (!isOwner(user) || user.uid !== ownerId) return;
         const ref = doc(db, PUBLIC_COLLECTION, editingId);
         if (editingItem) {
             await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
@@ -454,6 +458,7 @@ onAuthStateChanged(auth, (nextUser) => {
     });
     authResolved = true;
     user = nextUser;
+    csvImport.syncOwner();
     if (destination) { window.location.replace(destination); return; }
     const owner = isOwner(user);
     $('owner-toolbar').hidden = !owner;

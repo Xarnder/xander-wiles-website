@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { webcrypto } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -9,6 +10,15 @@ const root = new URL('../../pages/Watch-Later/', import.meta.url);
 const source = await readFile(new URL('recommendations.js', root), 'utf8');
 const html = await readFile(new URL('index.html', root), 'utf8');
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+const waitFor = async predicate => {
+    for (let i = 0; i < 200; i++) { if (predicate()) return; await new Promise(resolve => setTimeout(resolve, 5)); }
+    assert.fail('UI did not settle');
+};
+async function chooseCSV(app, text) {
+    const file = { size: text.length, text: async () => text };
+    Object.defineProperty(app.$('csv-file'), 'files', { configurable: true, value: [file] });
+    app.$('csv-file').dispatchEvent(new app.w.Event('change')); await tick();
+}
 const sample = (id, title, type = 'movie', tier = 'S') => ({
     id,
     title,
@@ -44,7 +54,10 @@ async function setup(initialUser = null, fetchTitle) {
     };
     const context = dom.getInternalVMContext();
     w.matchMedia = () => ({ matches: true, addEventListener() {} });
-    w.fetch = fetchTitle;
+    w.fetch = fetchTitle || (async () => ({ ok: true, json: async () => ({ Response: 'False' }) }));
+    Object.defineProperty(w, 'crypto', { value: webcrypto });
+    w.TextEncoder = TextEncoder;
+    w.AbortSignal = AbortSignal;
     const snap = () => ({
         docs: records.map((record) => ({ id: record.id, data: () => record })),
     });
@@ -66,6 +79,17 @@ async function setup(initialUser = null, fetchTitle) {
     };
     const firestore = {
         getFirestore: () => ({}),
+        getDocs: async () => snap(),
+        query: ref => ref,
+        where: (...args) => args,
+        runTransaction: async (_db, callback) => callback({
+            get: async ref => ({ exists: () => records.some(record => record.id === ref.id) }),
+            set: (ref, payload) => {
+                if (failWrite) throw { code: 'permission-denied' };
+                writes.push({ op: 'create', ref, payload });
+                records.push({ ...payload, id: ref.id }); snapshot(snap());
+            },
+        }),
         collection: (_db, name) => {
             reads.push(name);
             return { name };
@@ -104,7 +128,7 @@ async function setup(initialUser = null, fetchTitle) {
     const module = new vm.SourceTextModule(source, { context });
     const cache = new Map();
     await module.link(async function link(specifier) {
-        if (['./media-editor.mjs', './discover-mobile.mjs', './compact-mobile.mjs', './editor-preferences.mjs', './poster-images.mjs'].includes(specifier)) {
+        if (['./media-editor.mjs', './discover-mobile.mjs', './compact-mobile.mjs', './editor-preferences.mjs', './poster-images.mjs', './csv-import.mjs', './csv-import-model.mjs', './media-metadata.mjs'].includes(specifier)) {
             if (!cache.has(specifier)) {
                 // Cache before yielding so concurrent imports share the same preference state.
                 const shared = new vm.SourceTextModule(readFileSync(new URL(specifier, root), 'utf8'), { context });
@@ -147,6 +171,7 @@ async function setup(initialUser = null, fetchTitle) {
             snapshot(snap());
         },
         fail: () => snapshotError({ code: 'unavailable' }),
+        allowWrites: () => { failWrite = false; },
         failWrites: () => {
             failWrite = true;
         },
@@ -237,9 +262,10 @@ test('owner can publish, edit, remove, and loses controls immediately on sign-ou
         assert.equal(form.elements.genre.required, false);
         assert.equal(form.elements.genre.closest('details'), null);
         assert.equal(form.elements.trailerUrl.closest('details'), null);
-        assert.equal(form.elements.trailerUrl.required, true);
+        assert.equal(form.elements.trailerUrl.required, false);
         assert.equal(form.querySelector('input'), form.elements.trailerUrl);
         form.elements.namedItem('title').value = 'Published title';
+        form.elements.trailerUrl.value = 'not a URL';
         assert.equal(form.checkValidity(), false);
         form.dispatchEvent(new w.Event('submit', { cancelable: true }));
         await tick();
@@ -381,10 +407,11 @@ test('shared private editor adds, edits tiers, preserves drafts, and blocks visi
         assert.equal(form.elements.trailerUrl, w.document.activeElement);
         assert.deepEqual([...form.querySelectorAll('.private-primary-fields [name]')].map(el => el.name), ['trailerUrl', 'title', 'type', 'tier', 'genre']);
         assert.equal(form.elements.watchStatus.closest('details').id, 'editor-optional-fields');
-        assert.equal(form.elements.trailerUrl.required, true);
+        assert.equal(form.elements.trailerUrl.required, false);
         assert.equal(form.elements.imdbScore, undefined);
         assert.equal(form.elements.rtScore, undefined);
         form.elements.title.value = 'My series';
+        form.elements.trailerUrl.value = 'https://example.com/video';
         form.dispatchEvent(new w.Event('submit', { cancelable: true })); await tick();
         assert.equal(writes.length, 0);
         assert.equal(w.document.getElementById('form-error').hidden, false);
@@ -530,7 +557,7 @@ test('Discover shares the editor-order preference and applies updates from anoth
     } finally { app.close(); }
 });
 
-test('Discover poster modes open trailers, preserve notes, edit only as owner and reset on sign-out', async () => {
+test('Discover poster modes search YouTube, preserve notes, edit only as owner and reset on sign-out', async () => {
     const app = await setup({ email: model.OWNER_EMAIL, emailVerified: true });
     try {
         const { $, w } = app, opened = [];
@@ -538,7 +565,7 @@ test('Discover poster modes open trailers, preserve notes, edit only as owner an
         app.seed([{ ...sample('film', 'Film'), trailerUrl: 'https://youtu.be/abcdefghijk', note: '<script>Not HTML</script>' }]);
         const poster = () => w.document.querySelector('.compact-cover-action');
         poster().click();
-        assert.equal(opened[0][0], 'https://www.youtube.com/watch?v=abcdefghijk');
+        assert.equal(opened[0][0], 'https://www.youtube.com/results?search_query=Film+2020+movie');
         $('mobile-mode').click();
         $('mobile-mode-menu').querySelector('[data-mode="details"]').click();
         assert.equal(w.document.activeElement, $('mobile-mode'));
@@ -564,5 +591,77 @@ test('Discover poster modes open trailers, preserve notes, edit only as owner an
         $('mobile-mode-menu').querySelector('[data-mode="edit"]').click();
         assert.equal($('recommendation-editor').open, false);
         assert.equal(app.writes.length, 0);
+    } finally { app.close(); }
+});
+
+test('owner CSV preview selects a public tier, filters TV, skips duplicates and safely retries failed saves', async () => {
+    const requests = [];
+    const app = await setup({ uid: 'owner', email: model.OWNER_EMAIL, emailVerified: true }, async url => {
+        requests.push(new URL(url));
+        return { ok: true, json: async () => ({ Response: 'True', Poster: 'https://example.com/poster.jpg' }) };
+    });
+    try {
+        const { $, w } = app;
+        app.seed([sample('existing', 'Already here')]);
+        w.document.querySelector('#owner-toolbar .csv-open').click(); await tick();
+        assert.equal($('csv-import-dialog').open, true);
+        await chooseCSV(app, 'Title,Title Type,Year,Const\nAlready here,Movie,2020,\nNew film,Movie,2024,tt1234567\nA series,TV Series,2023,tt2345678\nNew film,Movie,2024,tt1234567');
+        assert.match($('csv-status').textContent, /1 ready · 2 duplicates skipped · 1 in another/);
+        $('csv-tier').value = 'S';
+        app.failWrites(); $('csv-import-form').dispatchEvent(new w.Event('submit', { cancelable: true }));
+        await waitFor(() => !$('csv-close').disabled);
+        assert.equal(app.writes.length, 0); assert.equal($('csv-error').hidden, false);
+        app.allowWrites(); $('csv-import-form').dispatchEvent(new w.Event('submit', { cancelable: true }));
+        await waitFor(() => !$('csv-close').disabled);
+        assert.equal(app.writes.length, 1);
+        const write = app.writes[0];
+        assert.equal(write.ref.name, 'publicRecommendations'); assert.equal(write.payload.tier, 'S');
+        assert.equal(write.payload.imageUrl, 'https://example.com/poster.jpg'); assert.equal(write.payload.trailerUrl, '');
+        assert.equal(requests[0].searchParams.get('i'), 'tt1234567');
+        assert.equal(write.payload.uid, undefined); assert.equal(write.payload.imdbId, undefined);
+        assert.equal($('csv-submit').disabled, true);
+        assert.ok(app.reads.every(name => name === 'publicRecommendations'));
+        $('csv-destination').value = 'tv'; $('csv-destination').dispatchEvent(new w.Event('change')); await tick();
+        assert.match($('csv-status').textContent, /1 ready/);
+        $('csv-import-form').dispatchEvent(new w.Event('submit', { cancelable: true })); await waitFor(() => !$('csv-close').disabled);
+        assert.equal(app.writes[1].payload.type, 'tv');
+        app.setUser(null);
+        assert.equal($('csv-import-dialog').open, false);
+        w.document.querySelector('#owner-toolbar .csv-open').click(); assert.equal($('csv-import-dialog').open, false);
+    } finally { app.close(); }
+});
+
+test('sign-out during poster lookup prevents CSV writes', async () => {
+    let resolveLookup;
+    const app = await setup({ uid: 'owner', email: model.OWNER_EMAIL, emailVerified: true }, () => new Promise(resolve => { resolveLookup = resolve; }));
+    try {
+        app.w.document.querySelector('#owner-toolbar .csv-open').click(); await tick();
+        await chooseCSV(app, 'Title\nDo not save after sign-out');
+        app.$('csv-import-form').dispatchEvent(new app.w.Event('submit', { cancelable: true }));
+        await waitFor(() => !!resolveLookup);
+        app.setUser(null); resolveLookup({ ok: true, json: async () => ({ Response: 'False' }) }); await tick();
+        assert.equal(app.writes.length, 0); assert.equal(app.$('csv-import-dialog').open, false);
+    } finally { app.close(); }
+});
+
+test('a title without a YouTube link finds its poster and remains editable', async () => {
+    const app = await setup({ uid: 'owner', email: model.OWNER_EMAIL, emailVerified: true }, async () => ({
+        ok: true, json: async () => ({ Response: 'True', Poster: 'https://example.com/auto-poster.jpg' }),
+    }));
+    try {
+        const { $, w } = app;
+        $('add-recommendation').click();
+        const form = $('recommendation-form');
+        form.elements.title.value = 'Search-only film';
+        assert.equal(form.checkValidity(), true);
+        form.dispatchEvent(new w.Event('submit', { cancelable: true })); await tick();
+        assert.equal(app.writes[0].payload.trailerUrl, '');
+        assert.equal(app.writes[0].payload.imageUrl, 'https://example.com/auto-poster.jpg');
+        const link = w.document.querySelector('.trailer-link');
+        assert.equal(new URL(link.href).searchParams.get('search_query'), 'Search-only film movie');
+        w.document.querySelector('.edit-pick').click();
+        form.elements.tier.value = 'B';
+        form.dispatchEvent(new w.Event('submit', { cancelable: true })); await tick();
+        assert.equal(app.writes[1].payload.tier, 'B');
     } finally { app.close(); }
 });

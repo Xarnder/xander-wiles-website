@@ -69,6 +69,21 @@ export function youtubeId(value) {
     }
 }
 
+export function youtubeSearchUrl(item) {
+    const title = String(item.title || item.movieTitle || '').trim();
+    const query = [title, item.year, item.type === 'tv' ? 'TV show' : 'movie'].filter(Boolean).join(' ');
+    return `https://www.youtube.com/results?${new URLSearchParams({ search_query: query })}`;
+}
+
+export function isYoutubeSearch(value) {
+    try {
+        const url = new URL(value);
+        return url.protocol === 'https:' && !url.username && !url.password
+            && ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname)
+            && url.pathname === '/results' && !!url.searchParams.get('search_query')?.trim();
+    } catch { return false; }
+}
+
 // Deliberately build a new public record: never spread a private watch document here.
 export function recommendationPayload(input, { requireTrailer = true } = {}) {
     const title = String(input.title || '').trim();
@@ -94,7 +109,7 @@ export function recommendationPayload(input, { requireTrailer = true } = {}) {
         throw new Error('Position must be a whole number from 0 to 9,999.');
     if (imageUrl && (!safeImageUrl(imageUrl) || imageUrl.length > 2048))
         throw new Error('Use a valid HTTPS image URL.');
-    if ((!trailerUrl && requireTrailer) || (trailerUrl && !youtubeId(trailerUrl)))
+    if ((!trailerUrl && requireTrailer) || (trailerUrl && !youtubeId(trailerUrl) && !isYoutubeSearch(trailerUrl)))
         throw new Error('Use a valid HTTPS YouTube trailer link.');
     return {
         title,
@@ -105,7 +120,7 @@ export function recommendationPayload(input, { requireTrailer = true } = {}) {
         year,
         rank,
         imageUrl: safeImageUrl(imageUrl),
-        trailerUrl: trailerUrl
+        trailerUrl: youtubeId(trailerUrl)
             ? `https://www.youtube.com/watch?v=${youtubeId(trailerUrl)}`
             : '',
     };

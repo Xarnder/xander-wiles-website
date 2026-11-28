@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { webcrypto } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -22,6 +23,9 @@ async function setup({ linkFirst, posterFailures = false } = {}) {
     w.HTMLDialogElement.prototype.showModal = function () { this.returnFocus = w.document.activeElement; this.open = true; };
     w.HTMLDialogElement.prototype.close = function () { if (!this.open) return; this.open = false; this.returnFocus?.focus(); this.dispatchEvent(new w.Event('close')); };
     w.open = url => opened.push(url);
+    Object.defineProperty(w, 'crypto', { value: webcrypto });
+    w.TextEncoder = TextEncoder;
+    w.AbortSignal = AbortSignal;
     w.confirm = () => true;
     w.fetch = async url => ({ ok: true, json: async () => String(url).includes('omdbapi') ? { Response: 'False' } : { title: 'Imported title | Official Trailer' } });
     const context = dom.getInternalVMContext(), modules = new Map();
@@ -54,6 +58,44 @@ test('Watchlist supplies poster fallbacks for movies and TV without changing sav
     } finally { app.close(); }
 });
 
+test('mobile CSV import saves films and TV only to the selected private tier and renders CSV text safely', async () => {
+    const app = await setup();
+    try {
+        const { $, w, writes, opened } = app;
+        $('mobile-add-title').click();
+        $('recommendation-form').querySelector('.csv-open').click(); await settle();
+        assert.equal($('recommendation-editor').open, false); assert.equal($('csv-import-dialog').open, true);
+        assert.equal($('csv-destination').value, 'private');
+        $('csv-tier').value = 'second';
+        const csv = 'Title,Title Type,Year,Const\n<img src=x onerror=alert(1)>,Movie,2024,tt1234567\nNew TV show,TV Mini Series,2025,tt2345678';
+        Object.defineProperty($('csv-file'), 'files', { value: [{ size: csv.length, text: async () => csv }] });
+        $('csv-file').dispatchEvent(new w.Event('change')); await settle();
+        assert.equal($('csv-preview').querySelector('img'), null);
+        $('csv-import-form').dispatchEvent(new w.Event('submit', { cancelable: true }));
+        for (let i = 0; i < 60 && $('csv-close').disabled; i++) await settle();
+        assert.equal($('csv-error').hidden, true, $('csv-error').textContent);
+        assert.equal(writes.length, 2);
+        assert.ok(writes.every(write => write.ref.name === 'watches' && write.payload.uid === 'test-owner' && write.payload.tier === 'second'));
+        assert.equal(writes[1].payload.type, 'tv'); assert.equal(writes[0].payload.imdbId, 'tt1234567');
+        assert.match($('csv-status').textContent, /2 saved with a placeholder/);
+        $('csv-close').click(); await settle();
+        const card = [...w.document.querySelectorAll('.media-card')].find(card => card.querySelector('.card-title').textContent.startsWith('<img'));
+        assert.ok(card); assert.equal(card.querySelectorAll('img').length, 1);
+        card.click(); assert.equal(new URL(opened.at(-1)).searchParams.get('search_query'), '<img src=x onerror=alert(1)> 2024 movie');
+        w.openEditModal(card.dataset.id);
+        const editForm = $('recommendation-form');
+        assert.ok(editForm.elements.trailerUrl.value.includes('/results?'));
+        editForm.elements.note.value = 'Edited after import';
+        editForm.dispatchEvent(new w.Event('submit', { cancelable: true })); await settle();
+        assert.equal($('recommendation-editor').open, false);
+        assert.equal(writes.at(-1).payload.note, 'Edited after import');
+        assert.equal(writes.at(-1).payload.imdbId, 'tt1234567');
+        w.document.querySelector('#private-add-toolbar .csv-open').click(); await settle();
+        $('csv-file').dispatchEvent(new w.Event('change')); await settle();
+        assert.match($('csv-status').textContent, /0 ready · 2 duplicates skipped/);
+    } finally { app.close(); }
+});
+
 test('Add title defaults to link first and honours the saved field-order setting and focus', async () => {
     const app = await setup();
     try {
@@ -62,7 +104,7 @@ test('Add title defaults to link first and honours the saved field-order setting
         const firstInput = () => form.querySelector('input');
         $('mobile-add-title').click();
         assert.equal(firstInput().name, 'trailerUrl');
-        assert.equal(firstInput().required, true);
+        assert.equal(firstInput().required, false);
         assert.equal(w.document.activeElement, firstInput());
         $('close-editor').click();
         $('mobile-settings').click(); await settle();

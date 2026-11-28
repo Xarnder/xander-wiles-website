@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, beforeEach, test } from 'node:test';
 import {
@@ -18,7 +19,9 @@ import {
     serverTimestamp,
     Timestamp,
     writeBatch,
+    runTransaction,
 } from 'firebase/firestore';
+import { readMediaCSV, importPayload } from '../../pages/Watch-Later/csv-import-model.mjs';
 let env;
 const owner = () =>
     env
@@ -82,6 +85,25 @@ beforeEach(async () => {
     });
 });
 after(async () => env?.cleanup());
+test('CSV movie/TV payloads and retry transactions work with the existing access rules', async () => {
+    const db = owner();
+    const items = readMediaCSV('Title,Title Type,Const\nImported film,Movie,tt1234567\nImported TV,TV Mini Series,tt2345678').items;
+    for (const item of items) {
+        const ref = doc(db, 'publicRecommendations', `csv-${item.type}`);
+        const payload = importPayload(item, { destination: item.type, tier: 'A', rank: 1, uid: 'owner' });
+        const save = () => runTransaction(db, async transaction => {
+            if ((await transaction.get(ref)).exists()) return false;
+            transaction.set(ref, { ...payload, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+            return true;
+        });
+        assert.equal(await assertSucceeds(save()), true);
+        assert.equal(await assertSucceeds(save()), false);
+        const personal = importPayload(item, { destination: 'private', tier: 'private-tier', rank: 1, uid: 'owner' });
+        await assertSucceeds(setDoc(doc(db, 'watches', `csv-${item.type}`), personal));
+        await assertFails(getDoc(doc(guest(), 'watches', `csv-${item.type}`)));
+        await assertFails(getDoc(doc(visitor(), 'watches', `csv-${item.type}`)));
+    }
+});
 test('anonymous visitors can list and read public recommendations', async () => {
     await assertSucceeds(getDocs(collection(guest(), 'publicRecommendations')));
     await assertSucceeds(getDoc(doc(guest(), 'publicRecommendations', 'pick')));

@@ -1,5 +1,5 @@
 import { compactIcon as icon, createCompactPanel } from './compact-mobile.mjs';
-import { youtubeId } from './recommendations-model.mjs';
+import { youtubeSearchUrl } from './recommendations-model.mjs';
 import { mountEditorOrderSetting } from './editor-preferences.mjs';
 
 // Discover reuses the compact presentation while retaining its public-only actions.
@@ -76,11 +76,10 @@ export function mountDiscoverMobile({ canEdit, addTitle, editTitle, resetSearch 
             const node = document.createElement(tag); node.className = className;
             node.textContent = text; details.body.append(node);
         }
-        const video = youtubeId(item.trailerUrl);
-        if (video) {
+        {
             const link = document.createElement('a');
-            link.className = 'trailer-link'; link.textContent = 'Watch trailer';
-            link.href = `https://www.youtube.com/watch?v=${video}`;
+            link.className = 'trailer-link'; link.textContent = 'Search YouTube';
+            link.href = youtubeSearchUrl(item);
             link.target = '_blank'; link.rel = 'noopener noreferrer';
             details.body.append(link);
         }
@@ -99,9 +98,8 @@ export function mountDiscoverMobile({ canEdit, addTitle, editTitle, resetSearch 
         openTitle(item, trigger) {
             trigger.focus();
             if (currentMode === 'edit' && canEdit()) { editTitle(item); return; }
-            const video = youtubeId(item.trailerUrl);
-            if (currentMode === 'watch' && video) {
-                window.open(`https://www.youtube.com/watch?v=${video}`, '_blank', 'noopener,noreferrer');
+            if (currentMode === 'watch') {
+                window.open(youtubeSearchUrl(item), '_blank', 'noopener,noreferrer');
             } else openDetails(item);
         },
         syncOwner() {
