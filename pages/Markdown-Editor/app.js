@@ -267,6 +267,7 @@ import { initViewModePicker, isSlimViewModePicker } from './view-mode-picker.js'
 import { attachAiFile, captureAiSelection, clearAiSession, confirmAiNoteChange, initAiPanel, isAiBusy, syncAiPanel } from './ai-panel.js';
 import { initAiUsage, renderAiUsage } from './ai-usage.js';
 import { firstAiChangeOffset } from './ai.js';
+import { clearListSelection } from './list-selection-ui.js';
 import { clearAiHistoryView, initAiHistory, refreshAiHistory } from './ai-history-ui.js';
 import { initImageUsagePanel, showImageUsagePanel } from './image-usage-panel.js';
 
@@ -2017,6 +2018,7 @@ function renderStructuredEditor(extra = {}) {
               ? 'contents'
               : 'preview';
     renderListsUi(els.listsRoot, {
+        fileId: state.editor.fileId,
         mode: structuredMode,
         doc: state.documentModel,
         focusItemId: extra.focusItemId || null,
@@ -2287,6 +2289,7 @@ function applyViewMode(mode, {
     flushCurrent = true,
 } = {}) {
     if (!VIEW_MODES.has(mode)) mode = 'raw';
+    if (mode !== 'preview' && mode !== 'list') clearListSelection();
     if (state.editor.kind !== 'markdown') return;
     const els = getEls();
     const previousMode = state.viewMode;
@@ -2448,6 +2451,7 @@ function showSavedAiChanges(note) {
 }
 
 function setupEditorForOpenFile(options = {}) {
+    clearListSelection();
     const els = getEls();
     const freshlyCreated = Boolean(options.freshlyCreated);
     autosaveEnabled = true;
@@ -4547,6 +4551,7 @@ function applyAcceptedAiMarkdown(markdown) {
 }
 
 function showAppView(name, extra = {}) {
+    if (name !== 'editor') clearListSelection();
     showView(name, { hasOpenFile: hasOpenFile(), ...extra });
     if (name === 'editor' && hasOpenFile() && !extra.loading) {
         applyEditorDisplayMode(state.viewMode, { hasFile: true });

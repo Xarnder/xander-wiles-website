@@ -24,6 +24,23 @@ Live path: `/pages/Markdown-Editor/`
 
 **Undo vs History:** Undo/Redo cover mistakes in the current tab. Version history covers earlier cloud uploads after reload or after a bad autosave.
 
+### Select multiple list items
+
+In **Preview** or **List**, tap the multi-select icon immediately right of **Edit** on a list. Tap rows or their checkboxes, or use **Select all**. The selection footer stays visible while the note scrolls:
+
+- **Indent / Outdent** moves each selected Markdown item one level from its current depth. Items already at the limit stay put; unselected rows keep their indentation.
+- **Date** adds today's `{{date:YYYY-MM-DD}}` tag to selected items without replacing existing dates.
+- **Copy** copies only the selected items in note order, preserving Markdown nesting and task checkboxes.
+- **Done** or Escape exits selection. Switching lists starts a fresh selection. Changes use the normal save, autosave, and undo flow.
+
+Custom ranked lists support Date and Copy; their flat structure has no indentation. Pure reader mode hides editing controls, including multi-select.
+
+### AI writing format
+
+**Explain this better** is enabled by default in AI → **Help and tips**. It asks the AI to develop rough ideas into clear explanations with relevant detail before adding them, preserving the intended meaning and respecting exact-wording or brevity requests. Its prompt includes a walking-tree example. The preference is remembered on this device and is independent of bullet formatting, spacing, and date tags.
+
+AI → **Help and tips** has a default-on **Write additions as one main bullet with nested detail bullets** preference. Its prompt includes standard Markdown examples using two spaces per indent level. It applies to new content, preserves the existing note structure, and allows explicit requests or tasks requiring a different format. In Add only mode the list is generated inside the insertion text, keeping the original note read-only. Turning the preference off removes these formatting instructions; the choice is remembered on this device. **Full API prompt preview** shows the same instructions sent to either provider. Date tags and compact bullet spacing remain independent preferences.
+
 ## Custom lists (`mdlist`)
 
 You can embed ranked lists inside a `.md` file using a fenced JSON block:

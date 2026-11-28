@@ -1,4 +1,4 @@
-const CACHE_NAME = 'md-editor-shell-v216';
+const CACHE_NAME = 'md-editor-shell-v219';
 const OWNED_PREFIX = 'md-editor-shell-';
 
 const ASSETS = [
@@ -25,6 +25,9 @@ const ASSETS = [
     './ai-usage.js',
     './lists.js',
     './lists-ui.js',
+    './list-selection.js',
+    './list-selection-ui.js',
+    '../To-Do-List/multi-select-checkbox-svgrepo-com.svg',
     './list-drag.js',
     './list-import.js',
     './markdown.js',

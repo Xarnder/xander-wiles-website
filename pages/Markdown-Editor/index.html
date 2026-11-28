@@ -136,7 +136,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Archivo+Black&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261117-ai-tags">
+    <link rel="stylesheet" href="style.css?v=20261128-ai-nested-bullets">
     <style>
         /* iOS paints a system-blue focus ring on <dialog showModal()>. Force greyscale in OLED. */
         html[data-theme="oled"] #saving-dialog,
@@ -298,6 +298,27 @@
                         <label class="sr-only" for="editor">Markdown content</label>
                         <textarea id="editor" class="editor" spellcheck="true" autocomplete="off" autocapitalize="off"></textarea>
                     </div>
+                    <div id="list-selection-toolbar" class="list-selection-toolbar" role="group" aria-label="Selected list items" hidden>
+                        <div class="list-selection-summary">
+                            <span data-selection-count role="status" aria-live="polite">0 selected</span>
+                            <button type="button" data-selection-action="all">Select all</button>
+                            <button type="button" data-selection-action="done">Done</button>
+                        </div>
+                        <div class="list-selection-actions">
+                            <button type="button" data-selection-action="outdent" aria-label="Outdent selected items">
+                                <span class="mdplain-mini-icon-btn-icon mdplain-mini-icon-btn-icon--outdent" aria-hidden="true"></span>Outdent
+                            </button>
+                            <button type="button" data-selection-action="indent" aria-label="Indent selected items">
+                                <span class="mdplain-mini-icon-btn-icon mdplain-mini-icon-btn-icon--indent" aria-hidden="true"></span>Indent
+                            </button>
+                            <button type="button" data-selection-action="date" aria-label="Add today's date to selected items" title="Add today's date without replacing existing dates">
+                                <span class="list-selection-date-icon" aria-hidden="true">+</span>Date
+                            </button>
+                            <button type="button" data-selection-action="copy" aria-label="Copy selected items in note order">
+                                <span class="mdlist-copy-btn-icon" aria-hidden="true"></span>Copy
+                            </button>
+                        </div>
+                    </div>
                     <div id="pdf-viewer" class="pdf-viewer" hidden>
                         <p id="pdf-file-name" class="pdf-file-name" hidden></p>
                         <div id="pdf-stage" class="pdf-stage" tabindex="0" aria-label="PDF pages"></div>
@@ -384,6 +405,20 @@
                         <details class="ai-help">
                             <summary>Help and tips</summary>
                             <div class="ai-help-copy">
+                                <label class="ai-bullet-preference">
+                                    <input id="ai-explain-better" type="checkbox" aria-describedby="ai-explain-better-help" checked>
+                                    <span>Explain this better</span>
+                                </label>
+                                <p id="ai-explain-better-help">On by default. Develops your rough idea into a clearer explanation before adding it, preserving your meaning and adding useful detail. Explicit requests for exact wording or brevity take priority.</p>
+                                <label class="ai-bullet-preference">
+                                    <input id="ai-nested-bullets" type="checkbox" aria-describedby="ai-nested-bullets-help" checked>
+                                    <span>Write additions as one main bullet with nested detail bullets</span>
+                                </label>
+                                <p id="ai-nested-bullets-help">On by default. Asks the AI to use normal Markdown with two spaces per indent level. Applies to new text; existing note structure is preserved. Specific requests for another format take priority.</p>
+                                <pre class="ai-bullet-example" aria-label="Example Markdown bullet structure">- Main point
+  - First detail
+  - Second detail
+    - Supporting detail</pre>
                                 <label class="ai-bullet-preference">
                                     <input id="ai-compact-bullets" type="checkbox" checked>
                                     <span>Keep bullet points together (no blank lines between items)</span>
@@ -1161,7 +1196,7 @@
         </form>
     </dialog>
 
-    <script type="module" src="app.js?v=146"></script>
+    <script type="module" src="app.js?v=149"></script>
 </body>
 
 </html>

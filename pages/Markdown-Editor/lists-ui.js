@@ -27,6 +27,7 @@ import {
 } from './lists.js';
 import { attachPointerDrag } from './list-drag.js';
 import { stripAiTags, renderAiTextHtml } from './ai-tags.js';
+import { beginListSelectionRender, finishListSelectionRender, registerListSelection } from './list-selection-ui.js';
 import {
     extractMarkdownHeadings,
     escapeHtml,
@@ -432,6 +433,7 @@ export function writePreviewTocSticky(sticky) {
  * @param {object} options
  * @param {'list' | 'preview' | 'contents'} options.mode
  * @param {object} options.doc
+ * @param {string} [options.fileId]
  * @param {(doc: object, opts?: object) => void} options.onChange
  * @param {(msg: string, kind?: string) => void} [options.onStatus]
  * @param {string} [options.focusItemId]
@@ -445,6 +447,15 @@ export function writePreviewTocSticky(sticky) {
  * @param {(tocId: string) => void} [options.onContentsSelect]
  */
 export function renderListsUi(root, options) {
+    beginListSelectionRender(root, {
+        fileId: options.fileId,
+        enabled: (options.mode === 'list' || options.mode === 'preview') &&
+            !(options.mode === 'preview' && readPureReaderEnabled()) && !options.placingList && !options.clickEdit,
+    });
+    try { renderListsContent(root, options); } finally { finishListSelectionRender(); }
+}
+
+function renderListsContent(root, options) {
     if (typeof closeActivePlainMiniEditor === 'function') {
         closeActivePlainMiniEditor({ abandon: true });
     }
@@ -1443,6 +1454,15 @@ function renderPlainListBlock({
             sourceLine += String(item.text || '').split('\n').length;
         }
         wrap.appendChild(viewItems);
+        registerListSelection({
+            key: `plain:${segIndex}:${listIndex}`, kind: 'plain', element: wrap,
+            items: block.items || [], title: plainListDisplayTitle(block),
+            beforeSelect: () => closeActivePlainMiniEditor?.({ commit: true, deferRefresh: true }),
+            copy: text => copyWithStatus(text, onStatus, 'Selected items copied'),
+            commit: () => mutatePlainListInSegment({
+                seg, segIndex, listIndex, doc, onChange, mutator: () => {}, opts: { stayInView: true },
+            }),
+        });
         if (openMiniPlainItemId) {
             const item = (block.items || []).find((it) => it.id === openMiniPlainItemId);
             const li =
@@ -3149,6 +3169,12 @@ function renderListBlock(seg, doc, onChange, onStatus, focusItemId) {
             wrap.appendChild(renderListReorderItems(seg, doc, onChange));
         } else {
             wrap.appendChild(renderListViewItems(list, onStatus));
+            registerListSelection({
+                key: `custom:${list.id}`, kind: 'custom', element: wrap, items: list.items || [], title: list.title,
+                beforeSelect: () => closeActivePlainMiniEditor?.({ commit: true, deferRefresh: true }),
+                copy: text => copyWithStatus(text, onStatus, 'Selected items copied'),
+                commit: () => onChange(doc, changeOpts(doc, { soft: true, persist: true })),
+            });
         }
         return wrap;
     }

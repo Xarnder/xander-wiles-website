@@ -122,6 +122,8 @@ function readEls() {
         help: document.querySelector('.ai-help'),
         provider: document.getElementById('ai-provider'),
         compactBullets: document.getElementById('ai-compact-bullets'),
+        nestedBullets: document.getElementById('ai-nested-bullets'),
+        explainBetter: document.getElementById('ai-explain-better'),
         includeDateTags: document.getElementById('ai-include-date-tags'),
         empty: document.getElementById('ai-empty'),
         active: document.getElementById('ai-active'),
@@ -262,6 +264,8 @@ function buildCurrentAiRequest() {
         provider: nodes.provider?.value || 'gemini',
         addOnly,
         compactBullets: nodes.compactBullets?.checked !== false,
+        nestedBullets: nodes.nestedBullets?.checked !== false,
+        explainBetter: nodes.explainBetter?.checked !== false,
         includeDateTags: nodes.includeDateTags?.checked !== false,
         task: sentTask,
         markdown: asking ? '' : targetFile()?.content || '',
@@ -832,6 +836,20 @@ export function initAiPanel(options) {
     }
     document.fonts?.ready.then(resizeAiInstruction);
     nodes.promptDetails?.addEventListener('toggle', refreshPromptPreview);
+    if (nodes.explainBetter) {
+        try { nodes.explainBetter.checked = localStorage.getItem('md-editor:ai-explain-better') !== '0'; } catch { /* Enabled by default. */ }
+        nodes.explainBetter.addEventListener('change', () => {
+            refreshPromptPreview();
+            try { localStorage.setItem('md-editor:ai-explain-better', nodes.explainBetter.checked ? '1' : '0'); } catch { /* Session preference still works. */ }
+        });
+    }
+    if (nodes.nestedBullets) {
+        try { nodes.nestedBullets.checked = localStorage.getItem('md-editor:ai-nested-bullets') !== '0'; } catch { /* Enabled by default. */ }
+        nodes.nestedBullets.addEventListener('change', () => {
+            refreshPromptPreview();
+            try { localStorage.setItem('md-editor:ai-nested-bullets', nodes.nestedBullets.checked ? '1' : '0'); } catch { /* Session preference still works. */ }
+        });
+    }
     if (nodes.includeDateTags) {
         try { nodes.includeDateTags.checked = localStorage.getItem('md-editor:ai-include-date-tags') !== '0'; } catch { /* Enabled by default. */ }
         nodes.includeDateTags.addEventListener('change', () => {

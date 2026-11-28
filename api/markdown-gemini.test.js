@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import handler, { aiSystemPrompt } from './markdown-gemini.js';
+import { buildAiProviderRequest } from '../pages/Markdown-Editor/ai-prompts.js';
 
 for (const provider of ['gemini', 'openai']) {
     test(`${provider}: revise creates content in an empty note`, async (t) => {
@@ -24,6 +25,39 @@ for (const provider of ['gemini', 'openai']) {
         assert.equal((await response.json()).markdown, '# New note\n\nHello.');
         assert.match(sent.input, /Write a greeting/);
         assert.match(sent.system_instruction || sent.instructions, /note is empty/);
+        assert.match(sent.system_instruction || sent.instructions, /single master bullet/);
+    });
+}
+
+for (const provider of ['gemini', 'openai']) {
+    test(`${provider}: writing preference toggles reach the API exactly as previewed without regeneration`, async (t) => {
+        const key = provider === 'gemini' ? 'GEMINI_API_KEY' : 'OPENAI_API_KEY';
+        const previous = process.env[key];
+        process.env[key] = 'test-key';
+        t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+        let sent;
+        let calls = 0;
+        const additions = [{ afterLine: 0, text: '- Main point\n  - Detail\n    - Supporting detail' }];
+        t.mock.method(globalThis, 'fetch', async (url, options) => {
+            if (url.includes('drive/v3/about')) return Response.json({ user: { emailAddress: 'xanderwiles@gmail.com' } });
+            calls += 1;
+            sent = JSON.parse(options.body);
+            const text = JSON.stringify({ additions });
+            return Response.json(provider === 'gemini' ? { status: 'completed', output_text: text }
+                : { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }] });
+        });
+        for (const nestedBullets of [true, false]) {
+            const body = { provider, task: 'revise', addOnly: true, markdown: '', instruction: 'Add a plan', nestedBullets, explainBetter: nestedBullets, includeDateTags: false };
+            const response = await handler(new Request('http://localhost/api/markdown-gemini', {
+                method: 'POST', headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+            }));
+            assert.equal(response.status, 200);
+            assert.deepEqual((await response.json()).additions, additions);
+            assert.deepEqual(sent, buildAiProviderRequest(body));
+            assert.equal((sent.instructions || sent.system_instruction).includes('single master bullet'), nestedBullets);
+            assert.equal((sent.instructions || sent.system_instruction).includes('Explain this better:'), body.explainBetter);
+        }
+        assert.equal(calls, 2, 'each request should call its provider only once');
     });
 }
 
