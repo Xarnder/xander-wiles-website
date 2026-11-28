@@ -7,6 +7,38 @@ import { generateHarmonies, arrangePalette } from './colorMath.js';
 
 // ─── Utility Functions ──────────────────────────────────────────────────────
 
+function describePromptColour(hex) {
+    const [h, s, l] = new Color(hex).to('hsl').coords;
+
+    if (l < 4) return { name: 'soft black', family: 'black' };
+    if (l > 96) return { name: 'soft white', family: 'white' };
+    if (s < 10) {
+        const name = l < 30 ? 'charcoal grey' : l > 75 ? 'pale grey' : 'neutral grey';
+        return { name, family: 'grey' };
+    }
+    if (h >= 20 && h < 55 && l < 40) {
+        return { name: l < 25 ? 'deep earthy brown' : 'earthy brown', family: 'brown' };
+    }
+    if (h >= 185 && h < 215 && l < 35) {
+        return { name: 'deep petrol blue', family: 'blue' };
+    }
+    if (h >= 250 && h < 285 && l > 70) {
+        return { name: 'soft lavender', family: 'lavender' };
+    }
+
+    const family = h < 15 || h >= 345 ? 'red'
+        : h < 45 ? 'orange'
+        : h < 65 ? 'yellow'
+        : h < 165 ? 'green'
+        : h < 185 ? 'teal'
+        : h < 200 ? 'cyan'
+        : h < 255 ? 'blue'
+        : h < 290 ? 'purple'
+        : h < 325 ? 'magenta' : 'pink';
+    const tone = l < 30 ? 'deep' : l > 70 ? 'soft' : s < 35 ? 'muted' : 'rich';
+    return { name: `${tone} ${family}`, family };
+}
+
 // Helper for blob conversion to support larger files and better mobile compatibility
 function dataURLToBlob(dataurl) {
     var arr = dataurl.split(','), mime = arr[0].match(/:(.*?);/)[1],
@@ -150,43 +182,45 @@ const App = {
             };
         });
 
-        const aiPrompt = computed(() => {
-            if (!palette.value || palette.value.length === 0) return "";
-
+        const aiPromptContent = computed(() => {
             // Sort by proportion descending to ensure we assign roles correctly
             const sortedPalette = [...palette.value].sort((a, b) => b.proportion - a.proportion);
-
-            let prompt = "Create a cinematic close up shot that uses these exact colours. ";
-
-            const parts = sortedPalette.map((item, index) => {
-                const hex = item.hex;
-                const prop = Math.round(item.proportion);
+            const colours = sortedPalette.map((item, index) => {
+                const { name, family } = describePromptColour(item.hex);
+                const proportion = Number(item.proportion.toFixed(1));
+                let direction;
 
                 if (index === 0) {
-                    return `Use ${hex} for ${prop}% of the composition and the background`;
+                    direction = `Establish this through the background, surrounding atmosphere and broad shadow areas. Allow natural variations in ${family}, muted warm highlights and soft light falloff. Keep the background softly blurred, atmospheric and unobtrusive.`;
                 } else if (index === 1) {
-                    return `use ${hex} for ${prop}% of the composition as if it where the hero colour`;
+                    direction = `Make this the hero colour through the woman’s clothing, particularly her coat, shoulders and torso. The fabric should physically appear ${family}, with convincing texture, darker folds and realistic reflections from moisture.`;
                 } else if (index === 2) {
-                    return `use ${hex} for ${prop}% of the composition as the accent colour`;
+                    direction = 'Introduce this through a small fabric detail or lining, delicate reflected light and restrained highlights along a few wet hair strands or the edge of a shoulder. Keep the accent localised and subtle.';
                 } else {
-                    return `and use ${hex} for ${prop}% of the composition`;
+                    direction = 'Introduce this through supporting details and subtle reflections, keeping it balanced with the background, hero colour and accent.';
                 }
+
+                return { proportion, label: `${proportion}% — ${item.hex}, ${name}`, direction };
             });
 
-            if (parts.length > 0) {
-                prompt += parts[0];
-                if (parts.length > 1) {
-                    for (let i = 1; i < parts.length; i++) {
-                        if (i === parts.length - 1 && parts.length > 2) {
-                            prompt += ", and then " + parts[i];
-                        } else {
-                            prompt += ", and " + parts[i];
-                        }
-                    }
-                }
-            }
+            return {
+                title: 'Colour palette and balance',
+                balance: colours.map(item => item.proportion).join('/'),
+                colours,
+                guidance: 'Treat these percentages as a guide to the overall visual balance. Allow natural variations in brightness, saturation and hue, along with the neutral colours needed for believable skin, hair and reflections.'
+            };
+        });
 
-            return prompt;
+        const aiPrompt = computed(() => {
+            const { title, balance, colours, guidance } = aiPromptContent.value;
+            if (colours.length === 0) return '';
+
+            return [
+                `**${title}**`,
+                `Use these colours as art-direction references, with an approximate **${balance} visual balance**:`,
+                colours.map(item => `- **${item.label}:** ${item.direction}`).join('\n'),
+                guidance
+            ].join('\n\n');
         });
 
         const canvasAiPrompt = computed(() => {
@@ -2143,6 +2177,7 @@ const App = {
             onDragMove,
             onDragEnd,
             aiPrompt,
+            aiPromptContent,
             isPromptCopied,
             isHarmonyConnected,
             isGrayscaleMode,

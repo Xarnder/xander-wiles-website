@@ -390,7 +390,16 @@
                             </button>
                         </div>
                     </div>
-                    <p class="prompt-text">"{{ aiPrompt }}"</p>
+                    <div class="prompt-text">
+                        <p><strong>{{ aiPromptContent.title }}</strong></p>
+                        <p>Use these colours as art-direction references, with an approximate <strong>{{ aiPromptContent.balance }} visual balance</strong>:</p>
+                        <ul>
+                            <li v-for="(item, index) in aiPromptContent.colours" :key="index">
+                                <strong>{{ item.label }}:</strong> {{ item.direction }}
+                            </li>
+                        </ul>
+                        <p>{{ aiPromptContent.guidance }}</p>
+                    </div>
                     <p class="chart-desc">Optimized for Midjourney, DALL-E, and cinematic AI generation.</p>
                 </div>
 
