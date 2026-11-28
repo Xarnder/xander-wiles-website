@@ -150,11 +150,13 @@ body.batch-manager-page {
 .preview-stage { min-height: 0; flex: 1; min-width: 0; position: relative; overflow: hidden; background: #0b0e16; border-block: 1px solid #242a3b; touch-action: none; }
 .preview-stage.can-pan { cursor: grab; }
 .preview-stage.is-panning { cursor: grabbing; }
-#preview-frame { position: absolute; top: 50%; left: 50%; box-shadow: 0 6px 30px #0008; background-color: #22252d; background-image: conic-gradient(#30333c 25%, transparent 0 50%, #30333c 0 75%, transparent 0); background-size: 16px 16px; transform-origin: center; }
-.batch-app #preview-canvas, #original-canvas, #compare-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-height: none; border: none; border-radius: 0; padding: 0; margin: 0; pointer-events: none; }
+#preview-frame { container: preview-image / size; position: absolute; top: 50%; left: 50%; box-shadow: 0 6px 30px #0008; background-color: #22252d; background-image: conic-gradient(#30333c 25%, transparent 0 50%, #30333c 0 75%, transparent 0); background-size: 16px 16px; transform-origin: center; }
+.batch-app #preview-canvas, #original-canvas, #compare-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-height: none; border: none; border-radius: 0; padding: 0; margin: 0; background: transparent; pointer-events: none; }
 #original-canvas, #compare-canvas, #compare-divider, .compare-label { display: none; }
 [data-mode=original] #preview-canvas { visibility: hidden; }
 [data-mode=original] #original-canvas { display: block; }
+/* Clip both halves: transparent source pixels must never reveal edited pixels. */
+[data-mode=compare] #preview-canvas { clip-path: inset(0 0 0 var(--compare, 50%)); }
 [data-mode=compare] #compare-canvas { display: block; clip-path: inset(0 calc(100% - var(--compare, 50%)) 0 0); }
 [data-mode=compare] #compare-divider { display: block; }
 .batch-app #compare-divider { position: absolute; inset: 0; margin: 0; padding: 0; width: 100%; height: 100%; appearance: none; background: transparent; z-index: 2; border: none; border-radius: 0; cursor: ew-resize; pointer-events: none; }
@@ -165,6 +167,9 @@ body.batch-manager-page {
 [data-mode=compare] .compare-label { display: block; }
 .before-label { left: 12px; }
 .after-label { right: 12px; }
+@container preview-image (max-width: 220px) or (max-height: 100px) {
+    .compare-label { visibility: hidden; }
+}
 .preview-empty { height: 100%; display: flex; align-items: center; justify-content: center; flex-direction: column; text-align: center; padding: 24px; }
 .batch-app .empty-art { width: 90px; height: 90px; display: grid; place-items: center; border: 1px solid #37304d; border-radius: 27px; background: linear-gradient(135deg, #282138, #151a2a); color: #a88ad6; transform: rotate(-6deg); margin-bottom: 26px; }
 .batch-app .empty-art svg { width: 45px; height: 45px; }

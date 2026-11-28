@@ -185,12 +185,26 @@ window.BatchWorkspace = (() => {
             syncRatioButtons();
         }));
 
-        function setMode(next) {
+        const previewModes = [...document.querySelectorAll('[data-preview-mode]')];
+        function setMode(next, focus = false) {
+            if (!previewModes.some(button => button.dataset.previewMode === next)) return;
             mode = next; frame.dataset.mode = mode; remember('preview-mode', mode);
-            document.querySelectorAll('[data-preview-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.previewMode === mode)));
+            previewModes.forEach(button => {
+                const selected = button.dataset.previewMode === mode;
+                button.setAttribute('aria-pressed', String(selected));
+                button.tabIndex = selected ? 0 : -1;
+                if (selected && focus) button.focus({ preventScroll: true });
+            });
             layoutPreview();
         }
-        document.querySelectorAll('[data-preview-mode]').forEach(button => button.addEventListener('click', () => setMode(button.dataset.previewMode)));
+        previewModes.forEach(button => button.addEventListener('click', () => setMode(button.dataset.previewMode)));
+        document.querySelector('.preview-modes').addEventListener('keydown', event => {
+            if (event.ctrlKey || event.metaKey || event.altKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+            event.preventDefault(); event.stopPropagation();
+            const current = previewModes.findIndex(button => button.dataset.previewMode === mode);
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? previewModes.length - 1 : (current + (event.key === 'ArrowRight' ? 1 : previewModes.length - 1)) % previewModes.length;
+            setMode(previewModes[next].dataset.previewMode, true);
+        });
         $('compare-divider').addEventListener('input', () => frame.style.setProperty('--compare', `${$('compare-divider').value}%`));
 
         function currentScale() {
@@ -409,6 +423,7 @@ window.BatchWorkspace = (() => {
             $('image-total').textContent = `/ ${files.length}`;
             if (!loaded) {
                 dimensions = null; displayedFile = null; frame.hidden = true;
+                stage.setAttribute('aria-busy', 'false');
                 sourceCanvas.width = sourceCanvas.height = comparisonCanvas.width = comparisonCanvas.height = 1;
                 $('preview-filename').textContent = 'Your next creation starts here';
                 $('preview-metadata').textContent = 'A little space for a bigger picture.';
@@ -463,12 +478,19 @@ window.BatchWorkspace = (() => {
             $('target-dimensions').textContent = `${canvas.width.toLocaleString()} × ${canvas.height.toLocaleString()}`;
             $('image-scale').textContent = '100% · no stretch';
             $('preview-canvas').title = previewScale < 1 ? 'Preview limited to 2048 px. Downloads retain full resolution.' : 'Full-resolution preview';
-            frame.hidden = false; $('preview-error').hidden = true; $('preview-progress').hidden = true; layoutPreview();
+            frame.hidden = false; $('preview-error').hidden = true; $('preview-progress').hidden = true;
+            stage.setAttribute('aria-busy', 'false'); layoutPreview();
         }
         function previewError(message) {
             $('preview-progress').hidden = true; frame.hidden = true; $('preview-error').hidden = false;
+            stage.setAttribute('aria-busy', 'false');
             $('preview-error').textContent = `${message}. You can choose another image; the original file is still available for download.`;
             $('preview-metadata').textContent = 'Preview unavailable · original file retained';
+        }
+        function busy() {
+            $('preview-error').hidden = true;
+            $('preview-progress').hidden = false;
+            stage.setAttribute('aria-busy', 'true');
         }
 
         // Keyboard-operable split bar; only interface preferences are persisted.
@@ -515,7 +537,7 @@ window.BatchWorkspace = (() => {
         });
         window.addEventListener('pagehide', () => { for (const url of thumbCache.values()) if (url) URL.revokeObjectURL(url); thumbCache.clear(); });
         setTool(readPreference('tool', 'upload')); setMode(mode); update();
-        return { update, syncSettings, previewReady, previewError, busy: () => { $('preview-progress').hidden = false; }, setTool };
+        return { update, syncSettings, previewReady, previewError, busy, setTool };
     }
     return { mount };
 })();

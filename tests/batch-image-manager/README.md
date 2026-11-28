@@ -22,7 +22,7 @@ The application lives in `pages/Batch_Image_Manger/` (the existing URL spelling 
 
 - Five freely accessible tool tabs, a viewport-sized split workspace, independent settings scrolling, persistent actions, and an adjustable keyboard-accessible divider.
 - Selected-file metadata, image-index entry, previous/next controls, zoom, fit, actual-size display, panning, fullscreen and keyboard shortcuts.
-- Original/edited/comparison modes. Comparison uses the same canvas coordinates for padding/title expansion and retains source crop rectangles for alignment.
+- Original/edited/comparison modes, with arrow/Home/End keyboard selection that does not navigate away from the image. Comparison uses the same canvas coordinates for padding/title expansion and retains source crop rectangles for alignment. Both halves are clipped independently so transparent and translucent originals cannot show edited pixels underneath; all modes share one transparency checkerboard. Comparison labels hide when they would obscure a small preview.
 - Virtualised filmstrip with up to three thumbnail decoders and a bounded 120-thumbnail cache; searchable paginated organisation list.
 - Selected-image preview debouncing and serial processing with stale-result rejection; two decoded source images retained at most. Display canvases are capped at 2048 pixels on their longest edge. Downloads render independently at full resolution.
 - Interface-only local preferences: selected tab, split width, collapsed cards and preview mode. Uploaded file contents are never stored.
@@ -41,7 +41,9 @@ node --test tests/batch-image-manager/*.test.cjs tests/batch-image-manager/*.bro
 
 The browser suites accept `BATCH_SORT_URL`, `BATCH_SORT_PLAYWRIGHT` (module path), and `BATCH_SORT_BROWSER` (browser executable path). `BATCH_SCREENSHOTS` selects the screenshot output directory; the default is `batch-manager-screenshots` inside the OS temporary directory. The tests do not alter real user images.
 
-The 28 tests cover the original sorting/download regressions plus pixel changes/resets, preview/export pixel equality, immediate downloads while previews update, transparency, all title modes, relative sizing, numbering, aspect presets, squircle, CSV validation, naming, append/clear, reorder, 250 files and their ZIP contents, stale previews, crop undo, grid download, colour transfer, 3200 × 2400 input/output, damaged-file recovery, PDF conversion, file drops, PNG/JPEG/WebP/JPEG XL signatures and JPEG XL decoding, interface preferences, and mixed-aspect downscaling.
+The 33 tests cover the original sorting/download regressions plus pixel changes/resets, preview/export pixel equality, immediate downloads while previews update, transparency, all title modes, relative sizing, numbering, aspect presets, squircle, CSV validation, naming, append/clear, reorder, 250 files and their ZIP contents, stale previews, crop undo, grid download, colour transfer, 3200 × 2400 input/output, damaged-file recovery, PDF conversion, file drops, PNG/JPEG/WebP/JPEG XL signatures and JPEG XL decoding, interface preferences, and mixed-aspect downscaling.
+
+The preview suite samples browser screenshots to verify the actual painted Original, Edited and Compare views, including opaque, translucent and transparent pixels, both divider endpoints, mouse dragging, keyboard controls and touch. It also checks delayed image decoding during rapid mode/image changes, clearing and replacement, error recovery, unchanged originals after cropping, crop/padding/title alignment, cancelled touch gestures and rotation between 320 × 568 and 568 × 320.
 
 Browser screenshots and viewport/overflow assertions cover 1920 × 1080, 1440 × 900, 1280 × 720, 820 × 1180 and 390 × 844. The supplied percentage-sized SVG was also imported and verified at 340 × 265.
 
