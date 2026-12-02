@@ -31,11 +31,28 @@ Ordinary GLBs retain their existing transforms. Files centered with add-on 1.0/1
 - **Objects:** select in the list or click a mesh. Search, hide/show, focus, remove, or restore each model.
 - **Move / Scale / Rotate:** select an object to show its handles immediately. Move uses arrows and plane squares; Scale uses axis boxes and a white center box for uniform scaling (drag up/right to enlarge, down/left to shrink); Rotate uses rings around the object's pivot. Switch modes with **G / S / R** outside text fields and Walk mode. Numeric fields follow the selected mode: Y-up position, scale multipliers, or rotation in degrees. Scale stays positive, with a minimum of 0.01. **Restore** resets one object; **Restore layout** resets all loaded transforms and visibility.
 - **Walk:** desktop mouse/keyboard, WASD or arrow keys, Shift for speed, Esc to leave. If mouse capture is blocked, drag to look instead. Basic forward collision detection; no gravity, stairs, or avatar physics. Assumes one exported unit is one metre.
-- **Undo / Redo:** press **Z** to undo and **Shift+Z** to redo, or use the inspector buttons. Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, and Ctrl/Cmd+Y also work. History covers the last 100 move, scale, rotation, visibility, and Restore actions across objects; an entire drag is one step. A new edit clears redo. Shortcuts leave text fields and Walk mode alone. Removing an object discards its history; Clear, demo reload, and page refresh clear all history. Importing/removing models and camera navigation are not undoable.
+- **Undo / Redo:** press **Z** to undo and **Shift+Z** to redo, or use the inspector buttons. Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, and Ctrl/Cmd+Y also work. History covers the last 100 drawing, move, scale, rotation, visibility, and Restore actions across objects; an entire drag is one step. A new edit clears redo. Shortcuts leave text fields and Walk mode alone. Removing an object discards its history; Clear, demo reload, and page refresh clear all history. Importing/removing models and camera navigation are not undoable.
 - **Display:** brightness, grid, shadows, help, and demo reload.
+- **New scene / Build:** start an empty plan or draw in the current scene. Choose Walls or Floors and open **Dimensions & snapping** to set the grid, thickness and height in metres. See the drawing guide below.
 - **Save scene:** choose a filename and download the current layout as one `.glb`. Objects retain their names, hierarchy, pivots, positions, rotations, scales, materials, and embedded image textures. Include hidden objects is on by default; turn it off to export visible objects only. No viewer cameras, lighting, ground, selection outlines, or handles are added to the file.
 
 Importing the first valid user model replaces the demo. Subsequent imports add models. Duplicate files in the same session are skipped. Failed files are listed while the rest of the batch continues. Loading the demo or Clear removes the current in-memory models.
+
+## Draw walls and floors
+
+1. Choose **New scene** to clear the current scene and open a blank plan, or **Build** to add to an existing layout. A user scene asks before being cleared. Save any layout you want to keep first.
+2. Choose **Walls** or **Floors**. Under **Dimensions & snapping**, set the **grid size** (default 0.5 m), **wall thickness** (0.2 m), **wall height** (2.7 m), or **floor thickness** (0.15 m). Collapse the settings to see the drawing hints and history controls.
+3. Click a start point and each corner. A transparent preview and segment measurements follow the snapped pointer. **Create walls / Enter** finishes an open wall path; clicking the green start point closes a room. Each wall segment becomes a separate object, with mitered joins along the path.
+4. For a floor, place at least three corners, then click the green start point or choose **Create floor / Enter**. Concave outlines such as L-shaped rooms work. Crossed, touching, zero-area and retraced outlines are rejected. Axis-locked floors need an aligned closing edge; add a final corner if necessary.
+5. Choose **Done drawing**, then select the new pieces to move, scale, rotate, hide or remove them. **Save scene** includes their solid meshes and materials, ready for Blender or reimport here.
+
+**Axis lock** defaults to the closest X or Z direction, following Forest Drift's polygon drawing approach. Choose **X only**, **Z only**, or **Free** for diagonal segments; **B** cycles these modes. All points still snap to the selected grid. There is no Z-axis keyboard shortcut because **Z** remains Undo.
+
+**Back / Backspace** removes the last corner. **Cancel / Escape** discards the unfinished outline; Escape again leaves drawing. **Z / Shift+Z** undo/redo draft corners first, then completed paths, floors and object edits. A complete wall path is one undo action. Undone pieces are absent from the object list and exports; creating a different object discards redo and releases unused geometry.
+
+Draw on the horizontal X/Z plane at **Wall base / Floor top**. A floor extends down from its top by its thickness, so a floor at 0 and walls at 0 meet naturally. Wall pivots are at each segment's base midpoint; floor pivots are at the outline bounding-box center at floor-top height. Each piece keeps that pivot when saved. Changing drawing settings affects the current preview and future pieces; use object handles to edit finished pieces.
+
+Right-drag to pan and scroll to zoom while drawing. On a touch screen, use **Pan view**, drag/pinch, then **Resume drawing**. **Top view / Fit scene** frame the scene beside or above the drawing controls. Walls are straight segments; floors are closed polygons without holes. Separate paths are independent solids; opening cuts, curve tools and automatic unions are outside this simple drawing tool.
 
 ## Save and reopen in Blender
 
@@ -51,7 +68,7 @@ To continue editing in this viewer, import the saved GLB. Every saved object is 
 
 `demo/manifest.json` lists 19 original apartment assets, approximately 1.37 MiB total. Ten use SCENE placement and nine ORIGIN, exercising both paths. Geometry and materials were generated for this project with no external artwork. The reproducible generator is `examples/create_apartment_demo.py` in the add-on repository (GPL-3.0-or-later).
 
-`app.js` owns rendering, import/resource cleanup, selection and controls. `placement.mjs` handles both batch and saved-scene imports; `scene-export.mjs` creates clean model-only snapshots; `history.mjs` groups object edits into undo/redo steps. `viewer.css` styles the responsive page; the global site navigation is loaded normally.
+`app.js` owns rendering, import/resource cleanup, selection and controls. `drawing.js` manages draft input, snapping controls and previews; `construction.mjs` validates outlines and builds exportable meshes. `placement.mjs` handles both batch and saved-scene imports; `scene-export.mjs` creates clean model-only snapshots; `history.mjs` groups object edits and creations into undo/redo steps. `viewer.css` styles the responsive page; the global site navigation is loaded normally.
 
 ## Verification
 
@@ -76,3 +93,13 @@ APARTMENT_EXPORT_FIXTURE_DIR=/tmp/apartment-scene-export-tests \
 This validates the exported demo's object pivots, transformed vertices, and materials inside Blender, then creates `textured-test.glb`. For the browser texture check, import that fixture, set Position to `(2, 1.25, -1)`, Rotation to `(0, 30, 0)` degrees, and Scale to `(1.5, 1.5, 1.5)`. Save it and rerun the Blender command with `APARTMENT_BROWSER_EXPORT` pointing to the download. The check verifies its transforms, UVs, and embedded image pixels.
 
 History tests cover complete drags, move/scale/rotation round trips, redo branching, batch Restore, removed models, and the history limit. Export tests cover saved-scene reimport, model-only snapshots, hidden objects, hierarchy, live-scene integrity, and invalid metadata. Browser checks cover desktop/mobile rendering, all 19 demo assets, import/save/reopen, selection, object positions/restoration, visibility, and help. The root website's full build is not needed to preview this page.
+
+Construction tests cover grid/axis snapping, concave slabs, invalid outlines, solid volumes and normals, mitered wall joins, dimensions/pivots, creation history cleanup and GLB reimport. With `APARTMENT_EXPORT_FIXTURE_DIR` set, they also create `drawn-room.glb`. Verify that file inside Blender with:
+
+```sh
+APARTMENT_EXPORT_FIXTURE_DIR=/tmp/apartment-scene-export-tests \
+  /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  --python-exit-code 1 --python pages/3d-Apartment-Tour/tests/verify_blender_construction.py
+```
+
+For the optional browser check, draw a closed four-wall room with 0.25 m thick, 3.2 m high walls and a 0.15 m floor at level 0. Move Wall 1 to Y=0.5 and set its Y scale to 1.2, then save. Pass the download path as `APARTMENT_DRAWN_BROWSER_EXPORT` to the same Blender command.

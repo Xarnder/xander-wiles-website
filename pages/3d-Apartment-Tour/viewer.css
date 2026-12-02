@@ -20,14 +20,14 @@
   flex-direction:column;
   isolation:isolate;
   overflow:hidden}
-.tour-app button,.tour-app input,.tour-app a {
+.tour-app button,.tour-app input,.tour-app select,.tour-app a {
   font:inherit}
 .tour-app button {
   cursor:pointer}
 .tour-app button:disabled {
   opacity:.45;
   cursor:not-allowed}
-.tour-app button:focus-visible,.tour-app input:focus-visible,.tour-app a:focus-visible {
+.tour-app button:focus-visible,.tour-app input:focus-visible,.tour-app select:focus-visible,.tour-app a:focus-visible {
   outline:3px solid #86a9ff;
   outline-offset:3px}
 .tour-app [hidden] {
@@ -995,3 +995,50 @@ progress {
 .sidebar-heading #sidebar-close {
   margin-left:-4px;
   flex-shrink:0}
+
+/* Building tools share the viewer's selection and export workflow. */
+.viewport canvas.drawing { cursor:crosshair }
+.canvas-button.active { background:var(--accent); color:white; border-color:var(--accent) }
+.build-panel {
+  position:absolute; left:23px; top:70px; width:300px; z-index:3;
+  padding:16px; max-height:calc(100% - 150px); overflow:auto;
+  display:flex; flex-direction:column;
+}
+.build-panel > * { flex-shrink:0 }
+.build-panel #build-details { flex-shrink:1; overflow:auto; min-height:30px }
+.build-panel #build-details summary { position:sticky; top:0; background:#fdfefe; z-index:1 }
+.build-panel:has(details[open]) :is(.draw-hint,.draw-measure,.draw-shortcuts,.history-actions) { display:none }
+.build-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px }
+.build-heading h2 { font-size:1rem; font-weight:650 }
+.build-heading .button { padding:6px; min-height:32px; font-size:.75rem!important }
+.build-panel .transform-tabs { margin-bottom:12px }
+.build-panel summary { cursor:pointer; font-size:.875rem; font-weight:550; padding:2px 0 10px; color:#405675 }
+.build-fields { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px }
+.build-fields label { display:grid; gap:5px; font-size:.875rem; color:#52647a }
+.build-fields input,.build-fields select {
+  width:100%; min-width:0; height:36px; padding:6px 8px; border:1px solid #d2dce8;
+  border-radius:6px; background:white; color:var(--ink); font-size:.875rem;
+}
+.build-fields select { appearance:none; padding-right:24px; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='m2 2 4 4 4-4' fill='none' stroke='%2352647a' stroke-width='1.5'/%3E%3C/svg%3E"); background-position:right 8px center; background-repeat:no-repeat }
+.build-units { align-self:end; padding-bottom:3px; font-size:.75rem; line-height:1.7; color:#68798a }
+.draw-hint { font-size:.875rem; color:#52647a; line-height:1.45; margin:5px 0 10px!important }
+.draw-measure { display:block; font-size:.875rem; font-variant-numeric:tabular-nums; color:var(--accent); margin:8px 0 }
+.draw-actions { display:flex; gap:5px }
+.draw-actions .button { padding:9px 10px; font-size:.8rem!important }
+.draw-actions .primary { flex:1 }
+.draw-shortcuts { font-size:.75rem; line-height:1.6; color:#68798a; margin-top:10px!important }
+.build-panel .history-actions { margin-top:10px }
+@media(max-width:1100px) { .build-panel { left:17px; width:280px } }
+@media(max-width:800px) {
+  .build-panel { top:auto; left:12px; right:12px; bottom:70px; width:auto; max-height:55%; padding:12px }
+  .build-panel .transform-tabs { margin-bottom:8px }
+  .build-panel .draw-shortcuts { display:none }
+  .build-panel .history-actions { margin-top:8px }
+  .build-heading h2 { display:none }
+}
+@media(max-width:480px) {
+  .view-tools { gap:3px }
+  .viewport-top { left:10px; right:10px; gap:5px }
+  .view-tools .canvas-button { padding:8px 7px }
+  .header-actions .button { padding:9px 10px; font-size:.75rem!important }
+}

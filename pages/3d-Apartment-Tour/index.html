@@ -21,6 +21,7 @@
       </div>
       <div class="header-actions">
         <button id="help-button" class="help-button" type="button" aria-label="Blender add-on and viewer help" aria-haspopup="dialog" aria-controls="help-dialog" title="Blender add-on and viewer help"><span aria-hidden="true">?</span></button>
+        <button id="new-scene" class="button subtle" type="button" disabled>New scene</button>
         <button id="save-scene" class="button subtle" type="button" title="Save the edited scene as a GLB for Blender" disabled>Save scene</button>
         <button id="import-button" class="button primary" type="button"><span aria-hidden="true">＋</span> Import models</button>
       </div>
@@ -49,8 +50,30 @@
         <div class="viewport-top">
           <button id="sidebar-toggle" aria-controls="sidebar" class="button canvas-button mobile-only" type="button" aria-expanded="false">Objects</button>
           <span id="scene-badge" class="scene-badge">DEMO APARTMENT</span>
-          <div class="view-tools"><button id="fit-scene" class="button canvas-button" type="button" title="Fit the entire scene">Fit scene</button><button id="top-view" class="button canvas-button" type="button">Top view</button><button id="settings-button" class="button canvas-button" type="button" aria-expanded="false">Display</button></div>
+          <div class="view-tools"><button id="build-button" class="button canvas-button" type="button" disabled aria-expanded="false" aria-controls="build-panel">Build</button><button id="fit-scene" class="button canvas-button" type="button" title="Fit the entire scene">Fit scene</button><button id="top-view" class="button canvas-button" type="button">Top view</button><button id="settings-button" class="button canvas-button" type="button" aria-expanded="false">Display</button></div>
         </div>
+        <section id="build-panel" class="build-panel panel" aria-label="Wall and floor drawing" hidden>
+          <div class="build-heading"><h2>Draw your space</h2><button id="draw-pan" class="button subtle mobile-only" type="button" aria-pressed="false">Pan view</button><button id="done-drawing" class="button quiet" type="button">Done drawing</button></div>
+          <div class="transform-tabs" role="group" aria-label="Drawing tool"><button data-draw="wall" type="button" aria-pressed="false">Walls</button><button data-draw="floor" type="button" aria-pressed="false">Floors</button></div>
+          <details id="build-details" open>
+            <summary>Dimensions &amp; snapping</summary>
+            <div class="build-fields">
+              <label>Grid size (m)<input id="draw-grid" type="number" min="0.05" max="10" step="0.05" value="0.5" title="0.05 to 10 metres"></label>
+              <label>Axis lock<select id="draw-axis"><option value="auto">Auto X / Z</option><option value="x">X only</option><option value="z">Z only</option><option value="free">Free</option></select></label>
+            </div>
+            <div id="wall-dimensions" class="build-fields">
+              <label>Wall thickness (m)<input id="draw-thickness" type="number" min="0.05" max="5" step="0.01" value="0.2" title="0.05 to 5 metres"></label>
+              <label>Wall height (m)<input id="draw-height" type="number" min="0.1" max="20" step="0.1" value="2.7" title="0.1 to 20 metres"></label>
+            </div>
+            <div id="floor-dimensions" class="build-fields" hidden><label>Floor thickness (m)<input id="draw-floor-thickness" type="number" min="0.01" max="5" step="0.01" value="0.15" title="0.01 to 5 metres"></label></div>
+            <div class="build-fields"><label><span id="draw-level-label">Wall base (m)</span><input id="draw-elevation" type="number" min="-100" max="100" step="0.05" value="0" title="Height above or below the ground plane"></label><span class="build-units">Metres · Y is up<br><kbd>B</kbd> cycles axis lock</span></div>
+          </details>
+          <p id="draw-hint" class="draw-hint"></p>
+          <output id="draw-measure" class="draw-measure">0 points</output>
+          <div class="draw-actions"><button id="finish-drawing" class="button primary" type="button" disabled>Create walls</button><button id="back-drawing" class="button subtle" type="button" title="Remove the last corner (Backspace)" disabled>Back</button><button id="cancel-drawing" class="button quiet" type="button" title="Cancel this outline (Escape)" disabled>Cancel</button></div>
+          <p class="draw-shortcuts">Enter to create · Backspace to step back · Esc to cancel<br>Right-drag to pan · Scroll to zoom</p>
+          <div class="history-actions" role="group" aria-label="Drawing history"><button id="draw-undo" class="button subtle" type="button" disabled>Undo <kbd>Z</kbd></button><button id="draw-redo" class="button subtle" type="button" disabled>Redo <kbd>⇧ Z</kbd></button></div>
+        </section>
         <div id="display-panel" class="display-panel panel" hidden>
           <h3>Scene display</h3>
           <label class="check-row"><input id="show-grid" type="checkbox"> Show ground grid</label>
@@ -59,7 +82,7 @@
           <button id="display-help" class="button subtle" type="button">Export and import help</button>
           <button id="load-demo" class="button subtle" type="button">Load demo apartment</button>
         </div>
-        <div id="empty-state" class="empty-state" hidden><div class="empty-mark" aria-hidden="true">◇</div><h2>Your apartment starts here</h2><p>Drop in the separate GLBs from Blender.<br>Their saved layout comes with them.</p><button id="empty-import" class="button primary" type="button">Import models</button><button id="empty-demo" class="button quiet" type="button">Explore the demo</button></div>
+        <div id="empty-state" class="empty-state" hidden><div class="empty-mark" aria-hidden="true">◇</div><h2>Your apartment starts here</h2><p>Draw walls and floors, or bring in your GLBs.<br>Their saved layout comes with them.</p><button id="empty-build" class="button primary" type="button">Draw walls &amp; floors</button><button id="empty-import" class="button subtle" type="button">Import models</button><button id="empty-demo" class="button quiet" type="button">Explore the demo</button></div>
         <div id="loading-state" class="loading-state"><span class="spinner"></span><p>Opening the apartment…</p></div>
         <div id="drop-overlay" class="drop-overlay" hidden><span>＋</span><h2>Bring your space in</h2><p>Drop your GLB files to assemble the scene</p></div>
         <div id="webgl-error" class="empty-state" hidden><h2>3D rendering is unavailable</h2><p id="webgl-error-text">Enable hardware acceleration or try another browser.</p></div>
@@ -94,6 +117,10 @@
     </div>
     <input id="file-input" type="file" accept=".glb,model/gltf-binary" multiple hidden>
     <input id="folder-input" type="file" webkitdirectory multiple hidden>
+    <dialog id="new-scene-dialog" aria-labelledby="new-scene-title">
+      <h2 id="new-scene-title">Start a new scene?</h2><p>This clears the current layout and opens a blank drawing grid. Save your scene first if you want to keep it.</p>
+      <div class="export-actions"><button id="cancel-new-scene" class="button quiet" type="button">Cancel</button><button id="confirm-new-scene" class="button primary" type="button">Create empty scene</button></div>
+    </dialog>
     <dialog id="export-dialog" aria-labelledby="export-title">
       <div class="dialog-heading"><span class="eyebrow">TAKE YOUR LAYOUT WITH YOU</span><button id="close-export" class="icon-button" type="button" aria-label="Close save scene">×</button></div>
       <h2 id="export-title">Save scene as GLB</h2>
@@ -152,6 +179,13 @@
           <li>To reopen it here, use <strong>Clear</strong> to replace your current layout, then <strong>Import models</strong> and select the saved GLB. Its objects remain individually editable.</li>
           <li>To edit it in Blender, use <strong>File · Import · glTF 2.0 (.glb/.gltf)</strong>. Your edited transforms and baked textures come with it. After further Blender edits, repeat steps 2 and 3 to export and reload the objects.</li>
         </ol>
+      </details>
+      <details class="help-step">
+        <summary>5. Draw walls and floors</summary>
+        <p>Choose <strong>New scene</strong> for a blank plan, or <strong>Build</strong> to draw in the current scene. Pick <strong>Walls</strong> or <strong>Floors</strong>, then set your grid size, thickness and wall height under <strong>Dimensions &amp; snapping</strong>. All dimensions are in metres.</p>
+        <p>Click a start point and each corner. <strong>Enter / Create walls</strong> finishes a wall path. For a floor, draw at least three corners, then click the green start point or choose <strong>Create floor</strong>. Floor thickness extends below its top level; walls start at their base level.</p>
+        <p><strong>Axis lock</strong> defaults to the closest X/Z direction; choose X only, Z only, or Free for diagonals. <strong>B</strong> cycles these modes. <strong>Backspace / Back</strong> removes a corner; <strong>Escape / Cancel</strong> discards the outline. Right-drag to pan and scroll to zoom.</p>
+        <p><strong>Done drawing</strong> returns to object editing. Each wall segment and floor stays individually selectable and is included in <strong>Save scene</strong>. <strong>Z / Shift+Z</strong> undo and redo corners while drawing, then completed wall paths, floors and object edits.</p>
       </details>
       <p class="privacy-note">Your models are read in this browser and are not uploaded. Save your scene before refreshing; unsaved edits and imported files are cleared. Displayed coordinates are Three.js Y-up coordinates.</p>
     </dialog>

@@ -9,7 +9,7 @@ function unchanged(before, after) {
     before[key].every((value, index) => Math.abs(value - after[key][index]) < 1e-10));
 }
 
-/** Stores small transform snapshots, grouped into complete user actions. */
+/** Stores transform snapshots and reversible object additions as complete actions. */
 export class EditHistory {
   constructor(limit = 100) {
     this.limit = limit;
@@ -31,8 +31,22 @@ export class EditHistory {
       .filter(change => !unchanged(change.before, change.after));
     // Clicking a handle without moving it must not consume a step or erase redo.
     if (!entry.changes.length) return;
+    this.push(entry);
+  }
+
+  recordAddition(roots, label, { add, remove, dispose }) {
+    if (this.pending) throw new Error('Finish the current edit before adding objects.');
+    if (roots.length) this.push({ kind: 'addition', label, changes: roots.map(root => ({ root })), add, remove, dispose });
+  }
+
+  release(entry) {
+    if (entry?.kind === 'addition') for (const change of entry.changes) entry.dispose(change.root);
+  }
+
+  push(entry) {
     this.past.push(entry);
-    if (this.past.length > this.limit) this.past.shift();
+    if (this.past.length > this.limit) this.release(this.past.shift());
+    for (const future of this.future) this.release(future);
     this.future = [];
   }
 
@@ -43,8 +57,11 @@ export class EditHistory {
     if (this.pending || !from.length) return null;
     const entry = from.pop();
     for (const change of entry.changes) {
-      restoreTransform(change.root, change[side]);
-      change.root.visible = change[side].visible;
+      if (entry.kind === 'addition') entry[side === 'before' ? 'remove' : 'add'](change.root);
+      else {
+        restoreTransform(change.root, change[side]);
+        change.root.visible = change[side].visible;
+      }
     }
     to.push(entry);
     return entry.label;
@@ -63,6 +80,7 @@ export class EditHistory {
   }
 
   clear() {
+    for (const entry of [...(this.past || []), ...(this.future || [])]) this.release(entry);
     this.past = [];
     this.future = [];
     this.pending = null;

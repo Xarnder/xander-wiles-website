@@ -8,6 +8,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { prepareAssetRoots, captureTransform, restoreTransform } from './placement.mjs';
 import { EditHistory } from './history.mjs';
 import { createExportGroup, sceneFilename } from './scene-export.mjs';
+import { DrawingTools } from './drawing.js';
 
 const $ = id => document.getElementById(id);
 const cubeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9ZM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>';
@@ -22,6 +23,9 @@ const state = { assets: [], selected: null, isDemo: true, busy: false, exporting
 let renderer, scene, camera, orbit, transform, walk, bounds, shadow, grid, ground, selectionBox, pivot;
 let resizeObserver, frameRequest, toastTimer, lastTime = 0;
 let uniformScaleDrag = null;
+let drawing;
+const assetsByRoot = new WeakMap();
+const constructionCounts = { wall: 0, floor: 0 };
 const dragPointer = new THREE.Vector2();
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
@@ -37,6 +41,9 @@ function updateHistoryUI() {
   const unavailable = state.busy || state.exporting || state.walk || transform?.dragging;
   $('undo-edit').disabled = unavailable || !editHistory.canUndo;
   $('redo-edit').disabled = unavailable || !editHistory.canRedo;
+  const draft = drawing?.active && (drawing.hasDraft || drawing.future.length);
+  $('draw-undo').disabled = unavailable || !(drawing?.hasDraft || editHistory.canUndo);
+  $('draw-redo').disabled = unavailable || !(draft ? drawing.future.length : editHistory.canRedo);
 }
 
 function recordEdit(assets, label, change) {
@@ -48,9 +55,11 @@ function recordEdit(assets, label, change) {
 
 function travelHistory(direction) {
   if (state.busy || state.exporting || state.walk || transform.dragging) return;
+  if (drawing?.travelHistory(direction)) return;
   const label = editHistory[direction]();
   if (label) {
-    updateSceneBounds(); updateSelection(); syncTransformFields(true); renderList();
+    if (drawing?.active && drawing.future.length) drawing.reset();
+    updateSceneBounds(); updateSelection(); syncTransformFields(true); renderList(); updateSceneUI();
     notify(`${label} ${direction === 'undo' ? 'undone' : 'redone'}.`, false, 1800);
   }
   updateHistoryUI();
@@ -118,6 +127,7 @@ function addGLTF(gltf, filename, signature, isDemo, displayName) {
     root.name = asset.name;
     for (const mesh of meshes) mesh.userData.tourAssetId = asset.id;
     record.assets.add(asset);
+    assetsByRoot.set(root, asset);
     state.assets.push(asset);
     assetGroup.add(root);
     root.updateWorldMatrix(true, true);
@@ -127,20 +137,53 @@ function addGLTF(gltf, filename, signature, isDemo, displayName) {
 
 function removeAsset(asset, update = true) {
   editHistory.forget(asset.root);
-  if (state.selected === asset) selectAsset(null);
-  assetGroup.remove(asset.root);
-  state.assets = state.assets.filter(item => item !== asset);
-  asset.record.assets.delete(asset);
-  if (!asset.record.assets.size) disposeResources(asset.record);
+  detachAsset(asset);
+  releaseAsset(asset);
   if (update) { updateSceneBounds(); renderList(); updateSceneUI(); }
 }
 
+function detachAsset(asset) {
+  if (state.selected === asset) selectAsset(null);
+  assetGroup.remove(asset.root);
+  state.assets = state.assets.filter(item => item !== asset);
+}
+
+function releaseAsset(asset) {
+  asset.record.assets.delete(asset);
+  if (!asset.record.assets.size) disposeResources(asset.record);
+}
+
+function addConstruction(roots, kind) {
+  const assets = roots.map(root => {
+    let name;
+    do { name = `${kind === 'wall' ? 'Wall' : 'Floor'} ${++constructionCounts[kind]}`; } while (state.assets.some(asset => asset.name === name));
+    root.name = name;
+    const record = collectResources(root);
+    const asset = { id: crypto.randomUUID(), root, meshes: [root], record, name, filename: 'Drawn in viewer', signature: `drawn:${root.uuid}`, metadata: { pivotMode: 'DRAWN', objectName: name }, original: captureTransform(root) };
+    root.userData.tourAssetId = asset.id;
+    record.assets.add(asset); resources.add(record); assetsByRoot.set(root, asset);
+    state.assets.push(asset); assetGroup.add(root);
+    return asset;
+  });
+  state.isDemo = false;
+  editHistory.recordAddition(roots, kind === 'wall' ? 'Draw walls' : 'Draw floor', {
+    add: root => { const asset = assetsByRoot.get(root); state.assets.push(asset); assetGroup.add(root); },
+    remove: root => detachAsset(assetsByRoot.get(root)),
+    dispose: root => { const asset = assetsByRoot.get(root); if (!state.assets.includes(asset)) releaseAsset(asset); },
+  });
+  updateSceneBounds(); renderList(); updateSceneUI();
+  return assets;
+}
+
 function clearScene(cancelLoading = true) {
+  drawing?.setMode(null);
   editHistory.clear();
   if (cancelLoading) state.generation++;
   leaveWalk();
   selectAsset(null);
   for (const asset of [...state.assets]) removeAsset(asset, false);
+  state.isDemo = false;
+  constructionCounts.wall = constructionCounts.floor = 0;
   updateSceneBounds();
   renderList();
   updateSceneUI();
@@ -153,11 +196,12 @@ function updateSceneUI() {
   $('scene-title').textContent = state.isDemo ? 'Demo apartment' : 'My apartment';
   $('scene-badge').textContent = state.isDemo ? 'DEMO APARTMENT' : `${state.assets.length} OBJECT${state.assets.length === 1 ? '' : 'S'} · YOUR APARTMENT`;
   $('scene-description').textContent = state.isDemo ? 'A space to explore. Bring your own next.' : 'Separate models. One complete space.';
-  $('empty-state').hidden = state.assets.length > 0 || state.busy;
+  $('empty-state').hidden = state.assets.length > 0 || state.busy || drawing?.active;
+  $('new-scene').disabled = $('build-button').disabled = state.busy || state.exporting || Boolean(transform?.dragging);
   $('restore-all').disabled = !state.assets.length;
   $('clear-scene').disabled = !state.assets.length;
-  $('fit-scene').disabled = !state.assets.length;
-  $('top-view').disabled = !state.assets.length;
+  $('fit-scene').disabled = !state.assets.length && !drawing?.active;
+  $('top-view').disabled = !state.assets.length && !drawing?.active;
   $('walk-mode').disabled = !state.assets.length;
 }
 
@@ -202,18 +246,22 @@ function renderList() {
   if (!matches.length) {
     const empty = document.createElement('li');
     empty.className = 'object-empty';
-    empty.textContent = state.assets.length ? 'No objects match your search.' : 'Imported objects will appear here.';
+    empty.textContent = state.assets.length ? 'No objects match your search.' : 'Drawn and imported objects will appear here.';
     list.append(empty);
   }
 }
 
 function selectAsset(asset) {
+  if (asset && drawing?.active) {
+    if (drawing.hasDraft) return notify('Create or cancel the outline before selecting an object.');
+    drawing.setMode(null);
+  }
   state.selected = asset;
   $('inspector').hidden = !asset;
   if (asset) {
     $('selected-name').textContent = asset.name;
     $('selected-source').textContent = asset.filename;
-    $('pivot-description').textContent = asset.metadata?.pivotMode ?
+    $('pivot-description').textContent = asset.metadata?.pivotMode === 'DRAWN' ? 'Drawn object pivot · Y-up coordinates' : asset.metadata?.pivotMode ?
       (asset.metadata.pivotMode === 'OBJECT' ? 'Original Blender pivot · Y-up coordinates' : 'Geometry-center pivot · Y-up coordinates') : 'Pivot stored in the GLB';
     setSidebar(false);
   }
@@ -225,12 +273,12 @@ function updateSelection() {
   uniformScaleDrag = null;
   transform?.detach();
   const asset = state.selected;
-  $('inspector').hidden = !asset || state.walk;
-  selectionBox.visible = pivot.visible = Boolean(asset?.root.visible) && !state.walk;
+  $('inspector').hidden = !asset || state.walk || drawing?.active;
+  selectionBox.visible = pivot.visible = Boolean(asset?.root.visible) && !state.walk && !drawing?.active;
   if (!asset) return;
   selectionBox.setFromObject(asset.root);
   syncTransformFields();
-  if (asset.root.visible && !state.walk) {
+  if (asset.root.visible && !state.walk && !drawing?.active) {
     transform.setMode(state.transform);
     transform.attach(asset.root);
   }
@@ -287,8 +335,12 @@ function updateSceneBounds() {
   for (const asset of state.assets) if (asset.root.visible) bounds.expandByObject(asset.root, true);
   const valid = !bounds.isEmpty();
   ground.visible = valid;
-  grid.visible = valid && $('show-grid').checked;
-  if (!valid) return;
+  grid.visible = valid && $('show-grid').checked && !drawing?.active;
+  if (!valid) {
+    orbit.minDistance = 0.05; orbit.maxDistance = 200;
+    camera.near = 0.01; camera.far = 300; camera.updateProjectionMatrix();
+    return;
+  }
   const size = bounds.getSize(new THREE.Vector3());
   const center = bounds.getCenter(new THREE.Vector3());
   const span = Math.max(size.x, size.z, 1);
@@ -305,12 +357,12 @@ function updateSceneBounds() {
   camera.far = Math.max(200, span * 30);
   camera.near = Math.min(0.05, span / 1000);
   camera.updateProjectionMatrix();
-  orbit.maxDistance = span * 12;
-  orbit.minDistance = Math.max(0.05, span / 100);
+  orbit.maxDistance = Math.max(span * 12, drawing?.active ? 200 : 0);
+  orbit.minDistance = drawing?.active ? 0.05 : Math.max(0.05, span / 100);
 }
 
 function frameBounds(box, top = false) {
-  if (!box || box.isEmpty()) return;
+  if (!box || box.isEmpty()) box = new THREE.Box3(new THREE.Vector3(-6, 0, -5), new THREE.Vector3(6, 0, 5));
   leaveWalk();
   // Read the current viewport so Fit also works immediately after a resize.
   const rect = $('canvas-container').getBoundingClientRect();
@@ -323,18 +375,35 @@ function frameBounds(box, top = false) {
   direction.normalize();
   const right = new THREE.Vector3().crossVectors(camera.up, direction).normalize();
   const up = new THREE.Vector3().crossVectors(direction, right).normalize();
+  // Frame the plan in the usable canvas beside/above the drawing panel.
+  let left = 24, rightInset = 24, topInset = 65, bottom = 65;
+  if (drawing?.active) {
+    const panel = $('build-panel').getBoundingClientRect();
+    if (matchMedia('(max-width: 800px)').matches) bottom = rect.bottom - panel.top + 16;
+    else left = panel.right - rect.left + 24;
+  }
+  const usableWidth = Math.max(rect.width * 0.25, rect.width - left - rightInset);
+  const usableHeight = Math.max(rect.height * 0.2, rect.height - topInset - bottom);
+  const widthRatio = drawing?.active ? usableWidth / rect.width : 1;
+  const heightRatio = drawing?.active ? usableHeight / rect.height : 1;
   let distance = 0;
   // Fit every corner in camera space, including perspective depth. A width-only
   // fit can clip the front corners of a box when viewed at an angle.
   for (const x of [-0.5, 0.5]) for (const y of [-0.5, 0.5]) for (const z of [-0.5, 0.5]) {
     const corner = new THREE.Vector3(size.x * x, size.y * y, size.z * z);
-    const projected = Math.max(Math.abs(corner.dot(up)), Math.abs(corner.dot(right)) / camera.aspect);
+    const projected = Math.max(Math.abs(corner.dot(up)) / heightRatio, Math.abs(corner.dot(right)) / camera.aspect / widthRatio);
     distance = Math.max(distance, corner.dot(direction) + projected / Math.tan(halfFov));
   }
   distance = Math.max(distance * 1.16, 0.2);
   const damping = orbit.enableDamping;
   orbit.enableDamping = false;
   orbit.update(); // Clear residual drag motion before positioning the camera.
+  if (drawing?.active) {
+    const offsetX = (left + usableWidth / 2) / rect.width * 2 - 1;
+    const offsetY = 1 - (topInset + usableHeight / 2) / rect.height * 2;
+    center.addScaledVector(right, -offsetX * distance * Math.tan(halfFov) * camera.aspect);
+    center.addScaledVector(up, -offsetY * distance * Math.tan(halfFov));
+  }
   orbit.target.copy(center);
   camera.position.copy(center).addScaledVector(direction, distance);
   camera.lookAt(center);
@@ -354,6 +423,7 @@ async function importFiles(input) {
   if (state.busy || state.exporting) return;
   const files = [...input].filter(file => /\.glb$/i.test(file.name));
   if (!files.length) return notify('Choose one or more .glb files. Textures should be embedded in each GLB.', true);
+  drawing.setMode(null);
   const generation = ++state.generation;
   setBusy(true);
   const errors = [];
@@ -439,6 +509,7 @@ function updateExportSummary() {
 
 function openExportDialog() {
   if (!state.assets.length || state.busy || state.exporting || transform.dragging) return;
+  if (drawing.hasDraft) return notify('Create or cancel the current outline before saving the scene.');
   leaveWalk();
   $('export-status').hidden = true;
   updateExportSummary();
@@ -510,7 +581,7 @@ function leaveWalk() {
   $('walk-mode').classList.remove('active');
   $('orbit-mode').setAttribute('aria-pressed', 'true');
   $('walk-mode').setAttribute('aria-pressed', 'false');
-  $('navigation-hint').innerHTML = 'Drag to orbit <span>·</span> Scroll to zoom <span>·</span> Click to select';
+  $('navigation-hint').innerHTML = drawing?.active ? 'Click to draw · Right-drag to pan · Scroll to zoom' : 'Drag to orbit <span>·</span> Scroll to zoom <span>·</span> Click to select';
   if (orbit) orbit.enabled = true;
   if (selectionBox) updateSelection();
   updateHistoryUI();
@@ -518,6 +589,8 @@ function leaveWalk() {
 
 function beginWalk() {
   if (!state.assets.length || !bounds || bounds.isEmpty()) return;
+  if (drawing.hasDraft) return notify('Create or cancel the current outline before walking.');
+  drawing.setMode(null);
   if (!('requestPointerLock' in renderer.domElement) || matchMedia('(pointer: coarse)').matches) {
     return notify('Use Orbit on touch devices. Walk mode needs a desktop mouse and keyboard.');
   }
@@ -573,6 +646,26 @@ function stepWalk(delta) {
 }
 
 function bindUI() {
+  const openDrawing = () => {
+    if (state.busy || state.exporting || transform.dragging) return;
+    if (drawing.hasDraft) return notify('Create or cancel the outline before leaving drawing mode.');
+    drawing.setMode(drawing.active ? null : 'wall');
+    if (drawing.active) frameBounds(bounds, true);
+  };
+  $('build-button').addEventListener('click', openDrawing);
+  $('empty-build').addEventListener('click', openDrawing);
+  const newScene = () => {
+    $('new-scene-dialog').close();
+    clearScene(); $('import-errors').hidden = true; $('search').value = '';
+    drawing.setMode('wall'); frameBounds(bounds, true);
+  };
+  $('new-scene').addEventListener('click', () => {
+    if (state.assets.length && (!state.isDemo || editHistory.canUndo)) $('new-scene-dialog').showModal(); else newScene();
+  });
+  $('confirm-new-scene').addEventListener('click', newScene);
+  $('cancel-new-scene').addEventListener('click', () => $('new-scene-dialog').close());
+  $('draw-undo').addEventListener('click', () => travelHistory('undo'));
+  $('draw-redo').addEventListener('click', () => travelHistory('redo'));
   $('save-scene').addEventListener('click', openExportDialog);
   $('export-hidden').addEventListener('change', updateExportSummary);
   $('export-confirm').addEventListener('click', saveSceneGLB);
@@ -641,7 +734,8 @@ function bindUI() {
   $('orbit-mode').addEventListener('click', leaveWalk);
   document.addEventListener('pointerlockerror', enableDragLook);
   document.addEventListener('keydown', event => {
-    if (/INPUT|TEXTAREA|SELECT/.test(event.target.tagName) || event.target.isContentEditable || $('help-dialog').open || $('export-dialog').open) return;
+    if (/INPUT|TEXTAREA|SELECT/.test(event.target.tagName) || event.target.isContentEditable || document.querySelector('dialog[open]')) return;
+    if (drawing.handleKey(event)) return;
     if (!state.walk && !event.altKey && (event.code === 'KeyZ' ||
         (event.code === 'KeyY' && (event.ctrlKey || event.metaKey)))) {
       event.preventDefault();
@@ -703,7 +797,7 @@ function bindUI() {
   });
   renderer.domElement.addEventListener('pointerup', event => {
     uniformScaleDrag = null;
-    if (!start || start[2] || state.walk || transform.dragging) { start = null; return; }
+    if (!start || start[2] || state.walk || drawing.active || transform.dragging) { start = null; return; }
     const moved = Math.hypot(event.clientX - start[0], event.clientY - start[1]);
     start = null;
     if (moved > 5) return;
@@ -720,6 +814,7 @@ function animate(time) {
   const delta = Math.min((time - lastTime) / 1000 || 0, 0.05);
   lastTime = time;
   if (state.walk) stepWalk(delta); else if (!transform.dragging) orbit.update();
+  drawing.update(orbit.target);
   if (state.selected && selectionBox.visible) {
     selectionBox.update();
     state.selected.root.getWorldPosition(pivot.position);
@@ -821,6 +916,21 @@ async function init() {
     camera.updateProjectionMatrix();
   });
   resizeObserver.observe(container);
+  drawing = new DrawingTools({
+    scene, camera, canvas: renderer.domElement, notify, onCreate: addConstruction, onDraft: updateHistoryUI,
+    onMode: mode => {
+      leaveWalk();
+      orbit.mouseButtons.LEFT = mode ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+      orbit.touches.ONE = mode ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+      if (mode) {
+        selectAsset(null); setSidebar(false);
+        $('display-panel').hidden = true;
+        $('settings-button').setAttribute('aria-expanded', 'false');
+        $('navigation-hint').textContent = 'Click to draw · Right-drag to pan · Scroll to zoom';
+      }
+      updateSelection(); updateSceneBounds(); updateSceneUI();
+    },
+  });
   bindUI();
   renderList(); updateSceneUI();
   frameRequest = requestAnimationFrame(animate);
@@ -830,6 +940,7 @@ async function init() {
     state.generation++; cancelAnimationFrame(frameRequest); resizeObserver.disconnect();
     for (const url of downloadURLs) URL.revokeObjectURL(url);
     downloadURLs.clear();
+    drawing.dispose(); editHistory.clear();
     for (const record of resources) disposeResources(record);
     environmentTarget.dispose(); transform.dispose(); orbit.dispose(); walk.dispose();
     ground.geometry.dispose(); ground.material.dispose(); grid.geometry.dispose(); grid.material.dispose();

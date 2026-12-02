@@ -113,3 +113,35 @@ test('history is bounded and clearing a scene removes pending edits and both sta
   assert.equal(history.canUndo, false);
   assert.equal(history.canRedo, false);
 });
+
+test('drawn paths undo together, redo before later edits, and release only abandoned objects', () => {
+  const roots = [new THREE.Object3D(), new THREE.Object3D()];
+  const live = new Set(roots), disposed = [];
+  const history = new EditHistory();
+  const callbacks = { add: root => live.add(root), remove: root => live.delete(root), dispose: root => { if (!live.has(root)) disposed.push(root); } };
+  history.recordAddition(roots, 'Draw walls', callbacks);
+  history.begin([roots[0]], 'Move'); roots[0].position.x = 5; history.commit();
+  history.undo(); assert.equal(roots[0].position.x, 0);
+  history.undo(); assert.equal(live.size, 0); assert.equal(disposed.length, 0);
+  history.redo(); assert.equal(live.size, 2);
+  history.redo(); assert.equal(roots[0].position.x, 5);
+  history.undo(); history.undo();
+  const floor = new THREE.Object3D(); live.add(floor);
+  history.recordAddition([floor], 'Draw floor', callbacks);
+  assert.equal(history.canRedo, false);
+  assert.deepEqual(disposed, roots);
+  history.clear();
+  assert.equal(live.has(floor), true, 'Clearing history must not dispose a live model');
+});
+
+test('removing one wall from a path prunes its creation, and clearing an undone path releases the rest', () => {
+  const roots = [new THREE.Object3D(), new THREE.Object3D()];
+  const live = new Set(roots), disposed = [];
+  const history = new EditHistory();
+  history.recordAddition(roots, 'Draw walls', { add: root => live.add(root), remove: root => live.delete(root), dispose: root => { if (!live.has(root)) disposed.push(root); } });
+  history.forget(roots[0]); live.delete(roots[0]);
+  history.undo(); assert.equal(live.size, 0);
+  history.redo(); assert.deepEqual([...live], [roots[1]]);
+  history.undo(); history.clear();
+  assert.deepEqual(disposed, [roots[1]]);
+});
