@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f5f7">
+  <meta name="description" content="Explore an apartment in 3D. Import separate GLB models with their original positions and individual object pivots.">
+  <title>3d Apartment Tour | Xander Wiles</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/css/style.css">
+  <link rel="stylesheet" href="viewer.css">
+  <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body class="apartment-page">
+  <div id="main-nav-placeholder"></div>
+  <main id="tour-app" class="tour-app">
+    <header class="tour-header">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M16 3 28 10v13l-12 7L4 23V10Z M4 10l12 7 12-7 M16 17v13 M10 6.5l12 7v6"/></svg></span>
+        <div><h1>3d Apartment Tour</h1><p>Every object. In its place.</p></div>
+      </div>
+      <div class="header-actions">
+        <button id="help-button" class="button quiet" type="button">How it works</button>
+        <button id="import-button" class="button primary" type="button"><span aria-hidden="true">＋</span> Import models</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside id="sidebar" class="sidebar" aria-label="Scene objects">
+        <div class="sidebar-heading"><div><span class="eyebrow">YOUR SCENE</span><h2 id="scene-title">Demo apartment</h2></div><span id="asset-count" class="count">0</span><button id="sidebar-close" class="icon-button mobile-only" type="button" aria-label="Close objects">×</button></div>
+        <p id="scene-description" class="sidebar-description">A space to explore. Bring your own next.</p>
+        <div class="import-zone" id="import-zone">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M4 15v5h16v-5"/></svg>
+          <button id="choose-files" type="button">Choose GLB files</button>
+          <span>or drop them into the scene</span>
+          <button id="choose-folder" class="folder-link" type="button">Choose a folder</button>
+        </div>
+        <div id="import-progress" class="import-progress" hidden><label for="load-progress" id="progress-label">Loading models</label><progress id="load-progress" max="1" value="0"></progress></div>
+        <div id="import-errors" class="import-errors" role="alert" hidden></div>
+        <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="search" type="search" placeholder="Find an object" aria-label="Find an object"></label>
+        <div class="list-heading"><span>Objects</span><button id="show-all" type="button">Show all</button></div>
+        <ul id="object-list" class="object-list" aria-label="Objects in the apartment"></ul>
+        <div class="sidebar-footer"><button id="restore-all" class="button subtle" type="button">Restore layout</button><button id="clear-scene" class="button quiet" type="button">Clear</button></div>
+      </aside>
+
+      <section id="viewport" class="viewport" aria-label="Interactive 3D apartment">
+        <div id="canvas-container" tabindex="0" aria-label="3D view. Drag to orbit, scroll to zoom, click an object to select it."></div>
+        <div class="viewport-top">
+          <button id="sidebar-toggle" aria-controls="sidebar" class="button canvas-button mobile-only" type="button" aria-expanded="false">Objects</button>
+          <span id="scene-badge" class="scene-badge">DEMO APARTMENT</span>
+          <div class="view-tools"><button id="fit-scene" class="button canvas-button" type="button" title="Fit the entire scene">Fit scene</button><button id="top-view" class="button canvas-button" type="button">Top view</button><button id="settings-button" class="button canvas-button" type="button" aria-expanded="false">Display</button></div>
+        </div>
+        <div id="display-panel" class="display-panel panel" hidden>
+          <h3>Scene display</h3>
+          <label class="check-row"><input id="show-grid" type="checkbox"> Show ground grid</label>
+          <label class="check-row"><input id="show-shadows" type="checkbox" checked> Soft shadows</label>
+          <label for="exposure">Brightness <output id="exposure-value">1.1</output></label><input id="exposure" type="range" min="0.4" max="2" step="0.1" value="1.1">
+          <button id="display-help" class="button subtle" type="button">Export and import help</button>
+          <button id="load-demo" class="button subtle" type="button">Load demo apartment</button>
+        </div>
+        <div id="empty-state" class="empty-state" hidden><div class="empty-mark" aria-hidden="true">◇</div><h2>Your apartment starts here</h2><p>Drop in the separate GLBs from Blender.<br>Their saved layout comes with them.</p><button id="empty-import" class="button primary" type="button">Import models</button><button id="empty-demo" class="button quiet" type="button">Explore the demo</button></div>
+        <div id="loading-state" class="loading-state"><span class="spinner"></span><p>Opening the apartment…</p></div>
+        <div id="drop-overlay" class="drop-overlay" hidden><span>＋</span><h2>Bring your space in</h2><p>Drop your GLB files to assemble the scene</p></div>
+        <div id="webgl-error" class="empty-state" hidden><h2>3D rendering is unavailable</h2><p id="webgl-error-text">Enable hardware acceleration or try another browser.</p></div>
+
+        <section id="inspector" class="inspector panel" aria-label="Selected object" hidden>
+          <div class="inspector-title"><div><span class="eyebrow">SELECTED OBJECT</span><h2 id="selected-name">Object</h2></div><button id="deselect" class="icon-button" type="button" aria-label="Deselect object">×</button></div>
+          <p id="selected-source" class="muted"></p>
+          <div class="transform-tabs" role="group" aria-label="Object editing mode">
+            <button data-transform="translate" class="active" type="button" aria-pressed="true" title="Move (G)">Move</button>
+            <button data-transform="scale" type="button" aria-pressed="false" title="Scale (S)">Scale</button>
+            <button data-transform="rotate" type="button" aria-pressed="false" title="Rotate (R)">Rotate</button>
+          </div>
+          <p id="transform-help" class="transform-help">Drag an arrow to move along an axis, or a square to move across a plane.</p>
+          <fieldset class="transform-fields">
+            <legend id="transform-label">Position</legend>
+            <div class="coordinates"><label class="axis-x">X<input id="transform-x" aria-label="Position X" type="number" step="0.01"></label><label class="axis-y">Y<input id="transform-y" aria-label="Position Y" type="number" step="0.01"></label><label class="axis-z">Z<input id="transform-z" aria-label="Position Z" type="number" step="0.01"></label></div>
+          </fieldset>
+          <p class="transform-shortcuts"><kbd>G</kbd> Move <kbd>S</kbd> Scale <kbd>R</kbd> Rotate</p>
+          <div class="history-actions" role="group" aria-label="Edit history">
+            <button id="undo-edit" class="button subtle" type="button" title="Undo (Z or Ctrl/Cmd+Z)" aria-keyshortcuts="z Control+z Meta+z" disabled>Undo <kbd>Z</kbd></button>
+            <button id="redo-edit" class="button subtle" type="button" title="Redo (Shift+Z or Ctrl/Cmd+Y)" aria-keyshortcuts="Shift+z Control+Shift+z Meta+Shift+z Control+y Meta+y" disabled>Redo <kbd>⇧ Z</kbd></button>
+          </div>
+          <p id="pivot-description" class="pivot-description">Original Blender pivot</p>
+          <div class="inspector-actions"><button id="focus-object" class="button subtle" type="button">Focus</button><button id="reset-object" class="button subtle" type="button">Restore</button><button id="remove-object" class="button quiet danger" type="button">Remove</button></div>
+        </section>
+
+        <div class="viewport-bottom"><div class="navigation-controls" role="group" aria-label="Navigation mode"><button id="orbit-mode" class="active" type="button" aria-pressed="true">Orbit</button><button id="walk-mode" type="button" aria-pressed="false">Walk</button></div><p id="navigation-hint">Drag to orbit <span>·</span> Scroll to zoom <span>·</span> Click to select</p><span class="axis-label" title="Three.js uses Y as the vertical axis">Y UP</span></div>
+        <div id="walk-overlay" class="walk-overlay" hidden><h2>Take a look around</h2><p>W A S D to move · Mouse to look · Shift for faster movement</p><button id="start-walk" class="button primary" type="button">Enter walk mode</button><button id="cancel-walk" class="button quiet" type="button">Back to orbit</button></div>
+        <div id="crosshair" class="crosshair" hidden aria-hidden="true">+</div>
+        <div id="status" class="status-toast" role="status" aria-live="polite" hidden></div>
+      </section>
+    </div>
+    <input id="file-input" type="file" accept=".glb,model/gltf-binary" multiple hidden>
+    <input id="folder-input" type="file" webkitdirectory multiple hidden>
+    <dialog id="help-dialog">
+      <div class="dialog-heading"><span class="eyebrow">FROM BLENDER TO YOUR BROWSER</span><button id="close-help" class="icon-button" type="button" aria-label="Close help">×</button></div>
+      <h2>A whole space, built from separate objects.</h2>
+      <ol><li>In Batch GLB at Origin <strong>1.2 or later</strong>, choose <strong>Object Pivot: Blender Origin</strong>.</li><li>Choose <strong>Placement: Original Scene</strong>. Enable material baking if you use procedural textures.</li><li>Export your objects, then import all the GLBs here together.</li></ol>
+      <p>Each object keeps its own pivot. This viewer restores saved positions automatically, including files exported at World Origin with the new placement metadata.</p>
+      <p>Select an object to show its editing handles. Use <strong>Move</strong> for arrows, <strong>Scale</strong> for boxes, or <strong>Rotate</strong> for rings. Drag a handle or enter exact values. The white center box scales evenly; <strong>Restore</strong> resets all changes to that object.</p>
+      <p>Press <strong>Z</strong> to undo and <strong>Shift+Z</strong> to redo object edits, including Restore and visibility changes. Each drag counts as one step. Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, and Ctrl/Cmd+Y also work. Shortcuts leave text fields and Walk mode alone.</p>
+      <p>Older centered exports have no saved positions. Re-export them with the updated add-on to reconstruct the layout.</p>
+      <p class="privacy-note">Your models are read in this browser and are not uploaded. Refreshing the page clears imported files. Displayed coordinates are Three.js Y-up coordinates.</p>
+      <a href="https://github.com/Xarnder/Batch-GLB-Export-Blender-Addon" target="_blank" rel="noopener" class="button primary">Get the Blender add-on</a>
+    </dialog>
+  </main>
+  <script src="/assets/js/nav-loader.js"></script>
+  <script type="module">import('./app.js').catch(error => { document.querySelector('#loading-state').hidden = true; document.querySelector('#webgl-error').hidden = false; document.querySelector('#webgl-error-text').textContent = 'The viewer could not load. Check your connection and reload.'; console.error(error); });</script>
+  <script>window.addEventListener('error',e=>{if(e.target?.tagName==='SCRIPT'){document.querySelector('#loading-state').hidden=true;document.querySelector('#webgl-error').hidden=false;document.querySelector('#webgl-error-text').textContent='The viewer could not load. Check your connection and reload.'}},true);</script>
+</body>
+</html>

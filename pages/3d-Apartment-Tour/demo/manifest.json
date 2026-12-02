@@ -1,0 +1,81 @@
+{
+  "title": "Demo apartment",
+  "models": [
+    {
+      "file": "Floor.glb",
+      "name": "Oak floor"
+    },
+    {
+      "file": "Walls.glb",
+      "name": "Cutaway walls"
+    },
+    {
+      "file": "Window.glb",
+      "name": "Bedroom window"
+    },
+    {
+      "file": "Kitchen.glb",
+      "name": "Kitchen counter"
+    },
+    {
+      "file": "UpperCabinets.glb",
+      "name": "Kitchen wall cabinets"
+    },
+    {
+      "file": "Sofa.glb",
+      "name": "Slate blue sofa"
+    },
+    {
+      "file": "Rug.glb",
+      "name": "Oatmeal rug"
+    },
+    {
+      "file": "CoffeeTable.glb",
+      "name": "Rectangular oak TV table"
+    },
+    {
+      "file": "CoffeeTableBooks.glb",
+      "name": "Books and small vase"
+    },
+    {
+      "file": "Bed.glb",
+      "name": "Linen double bed"
+    },
+    {
+      "file": "BedsideTable.glb",
+      "name": "Oak bedside table"
+    },
+    {
+      "file": "DiningTable.glb",
+      "name": "Round dining table"
+    },
+    {
+      "file": "DiningChairA.glb",
+      "name": "Dining chair · left"
+    },
+    {
+      "file": "DiningChairB.glb",
+      "name": "Dining chair · right"
+    },
+    {
+      "file": "TallPlant.glb",
+      "name": "Terracotta floor plant"
+    },
+    {
+      "file": "CounterPlant.glb",
+      "name": "Kitchen herb plant"
+    },
+    {
+      "file": "FloorLamp.glb",
+      "name": "Linen floor lamp"
+    },
+    {
+      "file": "WallArt.glb",
+      "name": "Ochre and sage artwork"
+    },
+    {
+      "file": "Television.glb",
+      "name": "Wall-mounted TV"
+    }
+  ]
+}
