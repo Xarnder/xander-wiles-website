@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { prepareAssetRoot, captureTransform, restoreTransform } from './placement.mjs';
+import { prepareAssetRoots, captureTransform, restoreTransform } from './placement.mjs';
 import { EditHistory } from './history.mjs';
+import { createExportGroup, sceneFilename } from './scene-export.mjs';
 
 const $ = id => document.getElementById(id);
 const cubeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9ZM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>';
@@ -16,7 +18,7 @@ const transformModes = {
   scale: { property: 'scale', label: 'Scale · 1 = original size', step: '0.01', help: 'Drag a colored box to scale one axis. Drag the white center up or right to scale evenly.' },
   rotate: { property: 'rotation', label: 'Rotation · degrees', step: '1', help: 'Drag a colored ring to rotate around that axis at the object’s own pivot.' },
 };
-const state = { assets: [], selected: null, isDemo: true, busy: false, generation: 0, transform: 'translate', walk: false, dragLook: false };
+const state = { assets: [], selected: null, isDemo: true, busy: false, exporting: false, generation: 0, transform: 'translate', walk: false, dragLook: false };
 let renderer, scene, camera, orbit, transform, walk, bounds, shadow, grid, ground, selectionBox, pivot;
 let resizeObserver, frameRequest, toastTimer, lastTime = 0;
 let uniformScaleDrag = null;
@@ -28,10 +30,11 @@ const assetGroup = new THREE.Group();
 assetGroup.name = 'Apartment assets';
 const loader = new GLTFLoader();
 const resources = new Set();
+const downloadURLs = new Set();
 const editHistory = new EditHistory();
 
 function updateHistoryUI() {
-  const unavailable = state.busy || state.walk || transform?.dragging;
+  const unavailable = state.busy || state.exporting || state.walk || transform?.dragging;
   $('undo-edit').disabled = unavailable || !editHistory.canUndo;
   $('redo-edit').disabled = unavailable || !editHistory.canRedo;
 }
@@ -44,7 +47,7 @@ function recordEdit(assets, label, change) {
 }
 
 function travelHistory(direction) {
-  if (state.busy || state.walk || transform.dragging) return;
+  if (state.busy || state.exporting || state.walk || transform.dragging) return;
   const label = editHistory[direction]();
   if (label) {
     updateSceneBounds(); updateSelection(); syncTransformFields(true); renderList();
@@ -88,35 +91,38 @@ function disposeResources(record) {
 function addGLTF(gltf, filename, signature, isDemo, displayName) {
   const record = collectResources(gltf.scene);
   let prepared;
-  try { prepared = prepareAssetRoot(gltf); }
-  catch (error) { disposeResources(record); throw error; }
-  const { root, metadata } = prepared;
-  const meshes = [];
-  root.traverse(object => {
-    if (!object.isMesh) return;
-    object.castShadow = true;
-    object.receiveShadow = true;
-    meshes.push(object);
-  });
-  if (!meshes.length) {
-    disposeResources(record);
-    throw new Error('No mesh geometry was found in this GLB.');
+  try {
+    prepared = prepareAssetRoots(gltf).map(({ root, metadata }) => {
+      const meshes = [];
+      root.traverse(object => {
+        if (!object.isMesh) return;
+        object.castShadow = true;
+        object.receiveShadow = true;
+        meshes.push(object);
+      });
+      if (!meshes.length) throw new Error('No mesh geometry was found in this GLB object.');
+      return { root, metadata, meshes };
+    });
+  } catch (error) {
+    disposeResources(record); throw error;
   }
   if (!isDemo && state.isDemo) clearScene(false);
   state.isDemo = isDemo;
-  const asset = {
-    id: crypto.randomUUID(), root, meshes, metadata, record, signature, filename,
-    name: displayName || metadata?.objectName || root.name || filename.replace(/\.glb$/i, ''),
-    original: captureTransform(root),
-  };
-  root.name = asset.name;
-  for (const mesh of meshes) mesh.userData.tourAssetId = asset.id;
-  record.assets.add(asset);
   resources.add(record);
-  state.assets.push(asset);
-  assetGroup.add(root);
-  root.updateWorldMatrix(true, true);
-  return asset;
+  return prepared.map(({ root, metadata, meshes }) => {
+    const asset = {
+      id: crypto.randomUUID(), root, meshes, metadata, record, signature, filename,
+      name: displayName || metadata?.objectName || root.name || filename.replace(/\.glb$/i, ''),
+      original: captureTransform(root),
+    };
+    root.name = asset.name;
+    for (const mesh of meshes) mesh.userData.tourAssetId = asset.id;
+    record.assets.add(asset);
+    state.assets.push(asset);
+    assetGroup.add(root);
+    root.updateWorldMatrix(true, true);
+    return asset;
+  });
 }
 
 function removeAsset(asset, update = true) {
@@ -142,6 +148,7 @@ function clearScene(cancelLoading = true) {
 
 function updateSceneUI() {
   updateHistoryUI();
+  $('save-scene').disabled = !state.assets.length || state.busy || state.exporting;
   $('asset-count').textContent = state.assets.length;
   $('scene-title').textContent = state.isDemo ? 'Demo apartment' : 'My apartment';
   $('scene-badge').textContent = state.isDemo ? 'DEMO APARTMENT' : `${state.assets.length} OBJECT${state.assets.length === 1 ? '' : 'S'} · YOUR APARTMENT`;
@@ -206,7 +213,7 @@ function selectAsset(asset) {
   if (asset) {
     $('selected-name').textContent = asset.name;
     $('selected-source').textContent = asset.filename;
-    $('pivot-description').textContent = asset.metadata ?
+    $('pivot-description').textContent = asset.metadata?.pivotMode ?
       (asset.metadata.pivotMode === 'OBJECT' ? 'Original Blender pivot · Y-up coordinates' : 'Geometry-center pivot · Y-up coordinates') : 'Pivot stored in the GLB';
     setSidebar(false);
   }
@@ -344,7 +351,7 @@ function setBusy(value, label = 'Loading models') {
 }
 
 async function importFiles(input) {
-  if (state.busy) return;
+  if (state.busy || state.exporting) return;
   const files = [...input].filter(file => /\.glb$/i.test(file.name));
   if (!files.length) return notify('Choose one or more .glb files. Textures should be embedded in each GLB.', true);
   const generation = ++state.generation;
@@ -360,9 +367,9 @@ async function importFiles(input) {
     try {
       const gltf = await loader.parseAsync(await file.arrayBuffer(), '');
       if (generation !== state.generation) { disposeResources(collectResources(gltf.scene)); break; }
-      const asset = addGLTF(gltf, file.name, signature, false);
-      loaded++;
-      if (!asset.metadata) legacy++;
+      const assets = addGLTF(gltf, file.name, signature, false);
+      loaded += assets.length;
+      legacy += assets.filter(asset => !asset.metadata).length;
       renderList();
       updateSceneUI();
     } catch (error) {
@@ -387,7 +394,7 @@ async function importFiles(input) {
 }
 
 async function loadDemo() {
-  if (state.busy) return;
+  if (state.busy || state.exporting) return;
   const generation = ++state.generation;
   setBusy(true, 'Opening the demo apartment');
   $('loading-state').hidden = false;
@@ -420,6 +427,61 @@ async function loadDemo() {
     $('import-errors').hidden = !errors.length;
     $('import-errors').textContent = errors.join('\n');
     if (errors.length) notify(errors[0], true, 9000);
+  }
+}
+
+function updateExportSummary() {
+  const includeHidden = $('export-hidden').checked;
+  const count = state.assets.filter(asset => includeHidden || asset.root.visible).length;
+  $('export-summary').textContent = `${count} object${count === 1 ? '' : 's'} · Current positions, rotations and scales`;
+  $('export-confirm').disabled = state.exporting || !count;
+}
+
+function openExportDialog() {
+  if (!state.assets.length || state.busy || state.exporting || transform.dragging) return;
+  leaveWalk();
+  $('export-status').hidden = true;
+  updateExportSummary();
+  $('export-dialog').showModal();
+}
+
+async function saveSceneGLB() {
+  if (state.busy || state.exporting || !state.assets.length) return;
+  state.exporting = true;
+  $('export-confirm').textContent = 'Saving…';
+  for (const id of ['export-filename', 'export-hidden', 'close-export', 'cancel-export']) $(id).disabled = true;
+  $('export-status').textContent = 'Packing objects and textures into one GLB…';
+  $('export-status').classList.remove('error');
+  $('export-status').hidden = false;
+  $('export-dialog').setAttribute('aria-busy', 'true');
+  updateSceneUI(); updateExportSummary();
+  try {
+    const snapshot = createExportGroup(assetGroup, state.assets, { includeHidden: $('export-hidden').checked });
+    // Matrices preserve the existing hierarchy; onlyVisible:false keeps objects
+    // the user explicitly included, even when hidden in the viewport.
+    const buffer = await new GLTFExporter().parseAsync(snapshot, { binary: true, onlyVisible: false });
+    if (!(buffer instanceof ArrayBuffer)) throw new Error('The exporter did not produce a GLB file.');
+    const filename = sceneFilename($('export-filename').value);
+    $('export-filename').value = filename;
+    const url = URL.createObjectURL(new Blob([buffer], { type: 'model/gltf-binary' }));
+    downloadURLs.add(url);
+    const link = document.createElement('a');
+    link.href = url; link.download = filename;
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => { URL.revokeObjectURL(url); downloadURLs.delete(url); }, 60000);
+    $('export-dialog').close();
+    const count = snapshot.children.length;
+    notify(`GLB download started · ${count} object${count === 1 ? '' : 's'} saved. Open it in Blender with File → Import → glTF 2.0.`, false, 8500);
+  } catch (error) {
+    console.error('Scene export failed:', error);
+    $('export-status').textContent = `Could not save the scene: ${error.message || 'Try again.'}`;
+    $('export-status').classList.add('error');
+  } finally {
+    state.exporting = false;
+    $('export-confirm').textContent = 'Save GLB';
+    for (const id of ['export-filename', 'export-hidden', 'close-export', 'cancel-export']) $(id).disabled = false;
+    $('export-dialog').setAttribute('aria-busy', 'false');
+    updateSceneUI(); updateExportSummary();
   }
 }
 
@@ -511,6 +573,11 @@ function stepWalk(delta) {
 }
 
 function bindUI() {
+  $('save-scene').addEventListener('click', openExportDialog);
+  $('export-hidden').addEventListener('change', updateExportSummary);
+  $('export-confirm').addEventListener('click', saveSceneGLB);
+  for (const id of ['close-export', 'cancel-export']) $(id).addEventListener('click', () => $('export-dialog').close());
+  $('export-dialog').addEventListener('cancel', event => { if (state.exporting) event.preventDefault(); });
   for (const id of ['import-button', 'choose-files', 'empty-import']) $(id).addEventListener('click', () => $('file-input').click());
   $('choose-folder').addEventListener('click', () => $('folder-input').click());
   $('file-input').addEventListener('change', event => importFiles(event.target.files));
@@ -574,7 +641,7 @@ function bindUI() {
   $('orbit-mode').addEventListener('click', leaveWalk);
   document.addEventListener('pointerlockerror', enableDragLook);
   document.addEventListener('keydown', event => {
-    if (/INPUT|TEXTAREA|SELECT/.test(event.target.tagName) || event.target.isContentEditable || $('help-dialog').open) return;
+    if (/INPUT|TEXTAREA|SELECT/.test(event.target.tagName) || event.target.isContentEditable || $('help-dialog').open || $('export-dialog').open) return;
     if (!state.walk && !event.altKey && (event.code === 'KeyZ' ||
         (event.code === 'KeyY' && (event.ctrlKey || event.metaKey)))) {
       event.preventDefault();
@@ -761,6 +828,8 @@ async function init() {
   window.addEventListener('pagehide', event => {
     if (event.persisted) { leaveWalk(); return; }
     state.generation++; cancelAnimationFrame(frameRequest); resizeObserver.disconnect();
+    for (const url of downloadURLs) URL.revokeObjectURL(url);
+    downloadURLs.clear();
     for (const record of resources) disposeResources(record);
     environmentTarget.dispose(); transform.dispose(); orbit.dispose(); walk.dispose();
     ground.geometry.dispose(); ground.material.dispose(); grid.geometry.dispose(); grid.material.dispose();

@@ -77,6 +77,21 @@
   display:flex;
   align-items:center;
   gap:12px}
+.help-button {
+  display:inline-grid;
+  place-items:center;
+  flex:0 0 38px;
+  width:38px;
+  height:38px;
+  border:1px solid #dce4ed;
+  border-radius:50%;
+  background:#f5f7fb;
+  color:#4d64a2;
+  font-size:1.125rem!important;
+  font-weight:650!important}
+.help-button:hover {
+  background:#eaf0ff;
+  border-color:#b4c5ee}
 .button {
   display:inline-flex;
   align-items:center;
@@ -708,6 +723,7 @@ progress {
   text-shadow:0 1px 2px #0008;
   pointer-events:none}
 .tour-app dialog {
+  margin:auto;
   max-width:540px;
   width:calc(100% - 30px);
   border:1px solid white;
@@ -742,6 +758,66 @@ progress {
   padding:14px;
   background:#f3f6fa;
   border-radius:9px}
+#help-dialog {
+  max-width:640px}
+#help-dialog .dialog-heading {
+  position:sticky;
+  top:-28px;
+  z-index:1;
+  padding:8px 0;
+  background:var(--paper)}
+.help-links {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px}
+#help-dialog .help-version {
+  font-size:.875rem;
+  margin:12px 0 20px}
+.help-step {
+  border-top:1px solid var(--line);
+  padding:15px 0}
+.help-step summary {
+  cursor:pointer;
+  font-size:1rem;
+  font-weight:650;
+  line-height:1.5;
+  color:#34465a}
+.help-step summary:focus-visible {
+  outline:3px solid #86a9ff;
+  outline-offset:4px;
+  border-radius:4px}
+.help-step[open] summary {
+  margin-bottom:12px}
+.help-step code {
+  font-size:.875em;
+  overflow-wrap:anywhere}
+.export-filename {
+  display:grid;
+  gap:8px;
+  margin:20px 0;
+  font-size:.875rem;
+  font-weight:550}
+.export-filename input {
+  min-width:0;
+  width:100%;
+  padding:11px 12px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--paper);
+  color:var(--ink);
+  font-size:1rem}
+.tour-app .export-hidden {
+  font-size:.875rem}
+.export-actions {
+  display:flex;
+  justify-content:flex-end;
+  gap:10px;
+  margin-top:20px}
+.tour-app .export-status.error {
+  color:#a43c47}
+.tour-app dialog {
+  max-height:calc(100dvh - 32px);
+  overflow:auto}
 .mobile-only {
   display:none}
 .apartment-page #main-nav-placeholder {
@@ -852,6 +928,16 @@ progress {
   min-height:100px}
 }
 
+@media(max-width:600px) {
+  .tour-header {
+  flex-wrap:wrap;
+  gap:12px}
+.header-actions {
+  width:100%}
+.header-actions .button:not(.quiet) {
+  flex:1}
+}
+
 @media(max-width:480px) {
   .brand p {
   display:none}
@@ -868,6 +954,8 @@ progress {
   padding:7px 5px}
 .tour-app dialog {
   padding:21px}
+#help-dialog .dialog-heading {
+  top:-21px}
 .tour-app dialog h2 {
   font-size:1.35rem}
 }

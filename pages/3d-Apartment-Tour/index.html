@@ -20,7 +20,8 @@
         <div><h1>3d Apartment Tour</h1><p>Every object. In its place.</p></div>
       </div>
       <div class="header-actions">
-        <button id="help-button" class="button quiet" type="button">How it works</button>
+        <button id="help-button" class="help-button" type="button" aria-label="Blender add-on and viewer help" aria-haspopup="dialog" aria-controls="help-dialog" title="Blender add-on and viewer help"><span aria-hidden="true">?</span></button>
+        <button id="save-scene" class="button subtle" type="button" title="Save the edited scene as a GLB for Blender" disabled>Save scene</button>
         <button id="import-button" class="button primary" type="button"><span aria-hidden="true">＋</span> Import models</button>
       </div>
     </header>
@@ -93,16 +94,66 @@
     </div>
     <input id="file-input" type="file" accept=".glb,model/gltf-binary" multiple hidden>
     <input id="folder-input" type="file" webkitdirectory multiple hidden>
-    <dialog id="help-dialog">
+    <dialog id="export-dialog" aria-labelledby="export-title">
+      <div class="dialog-heading"><span class="eyebrow">TAKE YOUR LAYOUT WITH YOU</span><button id="close-export" class="icon-button" type="button" aria-label="Close save scene">×</button></div>
+      <h2 id="export-title">Save scene as GLB</h2>
+      <p id="export-summary"></p>
+      <label class="export-filename" for="export-filename">File name<input id="export-filename" type="text" value="apartment-scene.glb" maxlength="124" spellcheck="false"></label>
+      <label class="check-row export-hidden"><input id="export-hidden" type="checkbox" checked> Include hidden objects</label>
+      <p>Objects stay separate with their current pivots, materials and embedded textures. Included hidden objects will be visible in Blender.</p>
+      <p class="privacy-note">Open the downloaded file in Blender using <strong>File · Import · glTF 2.0</strong>. You can also import it here to continue editing. Saving happens on your device.</p>
+      <p id="export-status" class="export-status" role="status" aria-live="polite" hidden></p>
+      <div class="export-actions"><button id="cancel-export" class="button quiet" type="button">Cancel</button><button id="export-confirm" class="button primary" type="button">Save GLB</button></div>
+    </dialog>
+    <dialog id="help-dialog" aria-labelledby="help-title">
       <div class="dialog-heading"><span class="eyebrow">FROM BLENDER TO YOUR BROWSER</span><button id="close-help" class="icon-button" type="button" aria-label="Close help">×</button></div>
-      <h2>A whole space, built from separate objects.</h2>
-      <ol><li>In Batch GLB at Origin <strong>1.2 or later</strong>, choose <strong>Object Pivot: Blender Origin</strong>.</li><li>Choose <strong>Placement: Original Scene</strong>. Enable material baking if you use procedural textures.</li><li>Export your objects, then import all the GLBs here together.</li></ol>
-      <p>Each object keeps its own pivot. This viewer restores saved positions automatically, including files exported at World Origin with the new placement metadata.</p>
-      <p>Select an object to show its editing handles. Use <strong>Move</strong> for arrows, <strong>Scale</strong> for boxes, or <strong>Rotate</strong> for rings. Drag a handle or enter exact values. The white center box scales evenly; <strong>Restore</strong> resets all changes to that object.</p>
-      <p>Press <strong>Z</strong> to undo and <strong>Shift+Z</strong> to redo object edits, including Restore and visibility changes. Each drag counts as one step. Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, and Ctrl/Cmd+Y also work. Shortcuts leave text fields and Walk mode alone.</p>
-      <p>Older centered exports have no saved positions. Re-export them with the updated add-on to reconstruct the layout.</p>
-      <p class="privacy-note">Your models are read in this browser and are not uploaded. Refreshing the page clears imported files. Displayed coordinates are Three.js Y-up coordinates.</p>
-      <a href="https://github.com/Xarnder/Batch-GLB-Export-Blender-Addon" target="_blank" rel="noopener" class="button primary">Get the Blender add-on</a>
+      <h2 id="help-title">Blender add-on &amp; viewer help</h2>
+      <p>Install the add-on once, export your objects, then bring their layout into this viewer.</p>
+      <div class="help-links">
+        <a href="https://github.com/Xarnder/Batch-GLB-Export-Blender-Addon/raw/refs/heads/main/batch_glb_origin-1.2.0.zip" class="button primary">Download add-on ZIP</a>
+        <a href="https://github.com/Xarnder/Batch-GLB-Export-Blender-Addon" target="_blank" rel="noopener" class="button subtle">View on GitHub</a>
+      </div>
+      <p class="help-version">Batch GLB at Origin 1.2 · Requires Blender 4.2 or newer</p>
+
+      <details class="help-step" open>
+        <summary>1. Install the add-on</summary>
+        <ol>
+          <li>Use <strong>Download add-on ZIP</strong> above and keep <code>batch_glb_origin-1.2.0.zip</code> zipped. GitHub’s <strong>Code · Download ZIP</strong> is the source repository, not the installable add-on.</li>
+          <li>In Blender, open <strong>Edit · Preferences · Add-ons</strong>.</li>
+          <li>Open the menu at the top right, choose <strong>Install from Disk</strong>, and select the ZIP.</li>
+          <li>Enable <strong>Batch GLB at Origin</strong> if it isn’t already enabled.</li>
+        </ol>
+      </details>
+      <details class="help-step">
+        <summary>2. Export your Blender objects</summary>
+        <ol>
+          <li>Switch to <strong>Object Mode</strong> and select every object you want in the viewer.</li>
+          <li>Hover over the 3D Viewport, press <strong>N</strong>, and open the <strong>Batch GLB</strong> tab.</li>
+          <li>Choose an export <strong>Folder</strong>. Set <strong>Object Pivot: Blender Origin</strong> and <strong>Placement: Original Scene</strong> to keep each object’s pivot and the scene layout.</li>
+          <li>For procedural materials, including Noise Texture, enable <strong>Bake Procedural Materials</strong>. Start with <strong>Texture Size: 1024</strong> and <strong>Bake UVs: Automatic UVs</strong>.</li>
+          <li>Click <strong>Export Selected GLBs</strong>. Each selected object gets its own <code>.glb</code> file with embedded textures. Wait for the export to finish before importing.</li>
+        </ol>
+        <p>Can’t find the panel? Try <strong>File · Export · Batch GLB at Origin (.glb)</strong>. Old centered exports from version 1.0/1.1 need re-exporting with 1.2 to recover their positions.</p>
+      </details>
+      <details class="help-step">
+        <summary>3. Load the objects into this viewer</summary>
+        <ol>
+          <li>Close this help and click <strong>Import models</strong> or <strong>Choose GLB files</strong>.</li>
+          <li>Select all the exported <code>.glb</code> files together. You can also use <strong>Choose a folder</strong>, or drag the files into the scene. On mobile, open <strong>Objects</strong> to see the folder controls.</li>
+          <li>The models assemble in their saved positions. Click <strong>Fit scene</strong> to see everything, then select an object in the scene or the list.</li>
+        </ol>
+        <p>The first import replaces the demo. Later imports add to your scene; use <strong>Clear</strong> first when replacing an existing layout.</p>
+      </details>
+      <details class="help-step">
+        <summary>4. Edit, save and reopen a scene</summary>
+        <p>Use <strong>Move / Scale / Rotate</strong> handles or enter exact values. Shortcuts: <strong>G / S / R</strong> for modes, <strong>Z</strong> to undo, and <strong>Shift+Z</strong> to redo. <strong>Restore</strong> resets the selected object.</p>
+        <ol>
+          <li>Choose <strong>Save scene · Save GLB</strong> to download the edited layout as one file, keeping the objects separate.</li>
+          <li>To reopen it here, use <strong>Clear</strong> to replace your current layout, then <strong>Import models</strong> and select the saved GLB. Its objects remain individually editable.</li>
+          <li>To edit it in Blender, use <strong>File · Import · glTF 2.0 (.glb/.gltf)</strong>. Your edited transforms and baked textures come with it. After further Blender edits, repeat steps 2 and 3 to export and reload the objects.</li>
+        </ol>
+      </details>
+      <p class="privacy-note">Your models are read in this browser and are not uploaded. Save your scene before refreshing; unsaved edits and imported files are cleared. Displayed coordinates are Three.js Y-up coordinates.</p>
     </dialog>
   </main>
   <script src="/assets/js/nav-loader.js"></script>
