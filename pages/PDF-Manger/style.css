@@ -64,6 +64,79 @@ body {
     font-size: 0.9rem;
 }
 
+.control-panel h2 {
+    margin: 0 0 10px;
+    font-size: 1rem;
+}
+
+.section-hint,
+.merge-status {
+    font-size: 0.8rem;
+    line-height: 1.5;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+.section-hint {
+    margin-bottom: 12px;
+}
+
+.merge-summary-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin: 10px 0;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+.merge-file-list {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 12px;
+    max-height: 240px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.merge-file {
+    padding: 8px;
+    margin-bottom: 6px;
+    background: rgba(0, 0, 0, 0.2);
+    border-radius: 8px;
+}
+
+.merge-file-name {
+    display: block;
+    overflow-wrap: anywhere;
+    font-size: 0.8rem;
+    line-height: 1.4;
+}
+
+.merge-file-controls {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.merge-file-controls .btn,
+.merge-summary-row .btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 10px;
+}
+
+.merge-status {
+    margin-top: 10px;
+}
+
+.btn:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
 .file-name {
     margin-top: 8px;
     font-size: 0.8rem;
@@ -299,6 +372,10 @@ canvas {
     font-size: 1.2rem;
     text-align: center;
     padding: 20px;
+}
+
+#introMessage:not(.hidden) + canvas {
+    display: none;
 }
 
 .hidden {

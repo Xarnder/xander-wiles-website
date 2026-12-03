@@ -59,6 +59,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // Keyboard Shortcuts
     document.addEventListener('keydown', (e) => {
         if (!pdfDoc) return;
+        if (e.target.closest('input, textarea, select, [contenteditable], .merge-section')) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
         switch (e.key) {
             case "ArrowLeft": changePage(-1); break;
             case "ArrowRight": changePage(1); break;

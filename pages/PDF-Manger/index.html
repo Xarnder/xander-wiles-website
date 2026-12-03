@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PDF Page Culler</title>
+    <title>PDF Manager — Combine &amp; Remove Pages</title>
 
     <!-- Global Site Styles -->
     <link rel="stylesheet" href="/assets/css/style.css">
@@ -42,11 +42,28 @@
         <!-- Control Panel -->
         <aside class="control-panel glass-card">
             <header>
-                <h1>PDF Culler</h1>
-                <p class="subtitle">Manual Page Removal Tool</p>
+                <h1>PDF Manager</h1>
+                <p class="subtitle">Combine PDFs or remove unwanted pages</p>
             </header>
 
+            <section class="merge-section" aria-labelledby="mergeHeading" aria-busy="false">
+                <h2 id="mergeHeading">Combine PDFs</h2>
+                <p class="section-hint" id="mergeHint">Select multiple PDFs, then arrange them in the order you want. All pages are included; filled form fields become read-only. Files stay on your device.</p>
+                <button type="button" id="btnAddPdfs" class="btn primary-outline full-width">📂 Add PDFs</button>
+                <input type="file" id="mergeInput" accept=".pdf,application/pdf" multiple hidden aria-describedby="mergeHint">
+                <div class="merge-summary-row">
+                    <span id="mergeSummary">No PDFs added</span>
+                    <button type="button" id="btnClearMerge" class="btn secondary" disabled>Clear</button>
+                </div>
+                <ol id="mergeFileList" class="merge-file-list" aria-label="PDF merge order" hidden></ol>
+                <button type="button" id="btnMerge" class="btn primary full-width" disabled>Combine &amp; Download PDF</button>
+                <p id="mergeStatus" class="merge-status" role="status" aria-live="polite" aria-atomic="true">Add at least two PDFs to combine.</p>
+            </section>
+
+            <hr class="divider">
+
             <div class="upload-section">
+                <h2>Remove pages</h2>
                 <label for="pdfInput" class="btn primary-outline full-width">📂 Open PDF</label>
                 <input type="file" id="pdfInput" accept="application/pdf" hidden>
                 <div id="fileName" class="file-name">No file selected</div>
@@ -107,7 +124,7 @@
         <!-- Viewer Area -->
         <main class="viewer-area">
             <div class="canvas-container glass-card" id="canvasContainer">
-                <div id="introMessage">Upload a PDF to start culling.</div>
+                <div id="introMessage">Combine PDFs in the sidebar, or open a PDF to remove pages.</div>
                 <canvas id="theCanvas"></canvas>
                 <div id="cullOverlay" class="overlay hidden">
                     <span>REMOVED</span>
@@ -116,6 +133,7 @@
         </main>
     </div>
 
+    <script src="merge.js"></script>
     <script src="script.js"></script>
 </body>
 
