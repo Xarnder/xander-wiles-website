@@ -1,0 +1,176 @@
+{
+  "items": [
+    {
+      "id": "sofa",
+      "name": "Slate blue sofa",
+      "category": "Seating",
+      "file": "Sofa.glb",
+      "yawDegrees": 90,
+      "elevation": 0,
+      "dimensions": [
+        2.57,
+        1.06,
+        1.0
+      ]
+    },
+    {
+      "id": "dining-chair",
+      "name": "Oak dining chair",
+      "category": "Seating",
+      "file": "DiningChairA.glb",
+      "yawDegrees": -90,
+      "elevation": 0,
+      "dimensions": [
+        0.49,
+        0.9,
+        0.53
+      ]
+    },
+    {
+      "id": "dining-table",
+      "name": "Round dining table",
+      "category": "Tables",
+      "file": "DiningTable.glb",
+      "yawDegrees": 0,
+      "elevation": 0,
+      "dimensions": [
+        1.34,
+        0.84,
+        1.34
+      ]
+    },
+    {
+      "id": "tv-table",
+      "name": "Oak TV table",
+      "category": "Tables",
+      "file": "CoffeeTable.glb",
+      "yawDegrees": 90,
+      "elevation": 0,
+      "dimensions": [
+        1.8,
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "bed",
+      "name": "Linen double bed",
+      "category": "Bedroom",
+      "file": "Bed.glb",
+      "yawDegrees": 0,
+      "elevation": 0,
+      "dimensions": [
+        1.84,
+        1.05,
+        2.13
+      ]
+    },
+    {
+      "id": "bedside-table",
+      "name": "Oak bedside table",
+      "category": "Bedroom",
+      "file": "BedsideTable.glb",
+      "yawDegrees": 0,
+      "elevation": 0,
+      "dimensions": [
+        0.59,
+        0.61,
+        0.6
+      ]
+    },
+    {
+      "id": "kitchen-counter",
+      "name": "Sage kitchen counter",
+      "category": "Kitchen",
+      "file": "Kitchen.glb",
+      "yawDegrees": 0,
+      "elevation": 0,
+      "dimensions": [
+        3.55,
+        1.24,
+        0.77
+      ]
+    },
+    {
+      "id": "wall-cabinets",
+      "name": "Kitchen wall cabinets",
+      "category": "Kitchen",
+      "file": "UpperCabinets.glb",
+      "yawDegrees": 0,
+      "elevation": 1.6,
+      "note": "Wall piece · base at 1.6 m",
+      "dimensions": [
+        2.41,
+        0.73,
+        0.45
+      ]
+    },
+    {
+      "id": "floor-lamp",
+      "name": "Linen floor lamp",
+      "category": "Décor",
+      "file": "FloorLamp.glb",
+      "yawDegrees": 0,
+      "elevation": 0,
+      "dimensions": [
+        0.58,
+        1.8,
+        0.58
+      ]
+    },
+    {
+      "id": "floor-plant",
+      "name": "Terracotta floor plant",
+      "category": "Décor",
+      "file": "TallPlant.glb",
+      "yawDegrees": 0,
+      "elevation": 0,
+      "dimensions": [
+        1.01,
+        1.2,
+        0.97
+      ]
+    },
+    {
+      "id": "rug",
+      "name": "Oatmeal rug",
+      "category": "Décor",
+      "file": "Rug.glb",
+      "yawDegrees": 0,
+      "elevation": 0,
+      "dimensions": [
+        2.5,
+        0.03,
+        3.1
+      ]
+    },
+    {
+      "id": "television",
+      "name": "Wall-mounted TV",
+      "category": "Décor",
+      "file": "Television.glb",
+      "yawDegrees": -90,
+      "elevation": 0.85,
+      "note": "Wall piece · base at 0.85 m",
+      "dimensions": [
+        1.48,
+        0.86,
+        0.14
+      ]
+    },
+    {
+      "id": "wall-art",
+      "name": "Ochre and sage artwork",
+      "category": "Décor",
+      "file": "WallArt.glb",
+      "yawDegrees": -90,
+      "elevation": 1.35,
+      "note": "Wall piece · base at 1.35 m",
+      "dimensions": [
+        1.13,
+        0.82,
+        0.09
+      ]
+    }
+  ]
+}

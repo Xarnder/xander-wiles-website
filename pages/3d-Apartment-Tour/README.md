@@ -34,6 +34,7 @@ Ordinary GLBs retain their existing transforms. Files centered with add-on 1.0/1
 - **Undo / Redo:** press **Z** to undo and **Shift+Z** to redo, or use the inspector buttons. Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, and Ctrl/Cmd+Y also work. History covers the last 100 drawing, move, scale, rotation, visibility, and Restore actions across objects; an entire drag is one step. A new edit clears redo. Shortcuts leave text fields and Walk mode alone. Removing an object discards its history; Clear, demo reload, and page refresh clear all history. Importing/removing models and camera navigation are not undoable.
 - **Display:** brightness, grid, shadows, help, and demo reload.
 - **New scene / Build:** start an empty plan or draw in the current scene. Choose Walls or Floors and open **Dimensions & snapping** to set the grid, thickness and height in metres. See the drawing guide below.
+- **Furniture:** open the visual catalogue from the bottom of the view. Search or filter its 13 pieces, then click a card to add a separate copy with Move handles ready. Furniture additions and edits support Undo/Redo and GLB saving.
 - **Save scene:** choose a filename and download the current layout as one `.glb`. Objects retain their names, hierarchy, pivots, positions, rotations, scales, materials, and embedded image textures. Include hidden objects is on by default; turn it off to export visible objects only. No viewer cameras, lighting, ground, selection outlines, or handles are added to the file.
 
 Importing the first valid user model replaces the demo. Subsequent imports add models. Duplicate files in the same session are skipped. Failed files are listed while the rest of the batch continues. Loading the demo or Clear removes the current in-memory models.
@@ -54,6 +55,23 @@ Draw on the horizontal X/Z plane at **Wall base / Floor top**. A floor extends d
 
 Right-drag to pan and scroll to zoom while drawing. On a touch screen, use **Pan view**, drag/pinch, then **Resume drawing**. **Top view / Fit scene** frame the scene beside or above the drawing controls. Walls are straight segments; floors are closed polygons without holes. Separate paths are independent solids; opening cuts, curve tools and automatic unions are outside this simple drawing tool.
 
+## Furniture catalogue
+
+Click **Furniture** at the bottom right on desktop or mobile. The catalogue has previews and footprint dimensions for seating, tables, bedroom furniture, kitchen units and décor. Search by name or use the category buttons. Click a card to add it immediately; the catalogue closes and the piece is selected in **Move** mode. Use the handles or numeric fields, and switch to **Scale / Rotate** as needed.
+
+Furniture is added to the existing scene, including the demo, without replacing it. Add the same piece repeatedly for independent copies with numbered names. Each copy owns its own geometry and materials, so editing or removing one does not affect another. **Z / Shift+Z** undo and redo additions and edits.
+
+Pieces start on a nearby visible floor. Select a specific floor first to place furniture on that level; concave floors and transformed floor meshes are supported. With no floor, placement uses the current drawing level (0 m by default). Repeated additions are slightly offset. Placement is a starting point: it does not check the full furniture footprint for overlaps or automatically arrange a room. Move pieces to their final positions using the handles. Wall cabinets, the TV and artwork use the starting base height shown on their cards; position them against a wall yourself.
+
+Finish or cancel an active wall/floor outline before opening the catalogue. All placed pieces are included in **Save scene**, keep their materials and pivots, and remain separately editable when the GLB is reopened here or in Blender.
+
+The catalogue reuses 13 of this project's original demo GLBs. `furniture/manifest.json` defines names, categories, default orientation, height and preview dimensions. `furniture/previews/` contains actual model renders, with no external artwork or model service. Regenerate the previews and dimensions after changing catalogue models:
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  --python-exit-code 1 --python pages/3d-Apartment-Tour/tools/render_furniture_previews.py
+```
+
 ## Save and reopen in Blender
 
 1. Finish moving, rotating, or scaling the objects, then choose **Save scene → Save GLB**.
@@ -68,7 +86,7 @@ To continue editing in this viewer, import the saved GLB. Every saved object is 
 
 `demo/manifest.json` lists 19 original apartment assets, approximately 1.37 MiB total. Ten use SCENE placement and nine ORIGIN, exercising both paths. Geometry and materials were generated for this project with no external artwork. The reproducible generator is `examples/create_apartment_demo.py` in the add-on repository (GPL-3.0-or-later).
 
-`app.js` owns rendering, import/resource cleanup, selection and controls. `drawing.js` manages draft input, snapping controls and previews; `construction.mjs` validates outlines and builds exportable meshes. `placement.mjs` handles both batch and saved-scene imports; `scene-export.mjs` creates clean model-only snapshots; `history.mjs` groups object edits and creations into undo/redo steps. `viewer.css` styles the responsive page; the global site navigation is loaded normally.
+`app.js` owns rendering, import/resource cleanup, selection and controls. `drawing.js` manages draft input, snapping controls and previews; `construction.mjs` validates outlines and builds exportable meshes. `catalogue.js` manages furniture browsing; `furniture.mjs` prepares model instances and floor placement. `placement.mjs` handles both batch and saved-scene imports; `scene-export.mjs` creates clean model-only snapshots; `history.mjs` groups object edits and creations into undo/redo steps. `viewer.css` styles the responsive page; the global site navigation is loaded normally.
 
 ## Verification
 
@@ -103,3 +121,5 @@ APARTMENT_EXPORT_FIXTURE_DIR=/tmp/apartment-scene-export-tests \
 ```
 
 For the optional browser check, draw a closed four-wall room with 0.25 m thick, 3.2 m high walls and a 0.15 m floor at level 0. Move Wall 1 to Y=0.5 and set its Y scale to 1.2, then save. Pass the download path as `APARTMENT_DRAWN_BROWSER_EXPORT` to the same Blender command.
+
+Furniture tests load all 13 real GLBs and check previews, measured dimensions, floor contact, independent copies and resource ownership, unique names, selected raised floors, concave floors, undo/redo and GLB round trips. Browser checks cover search/categories, empty results, adding to the demo or a new scene, handle dragging, duplicates, saving/reopening and the mobile catalogue layout.

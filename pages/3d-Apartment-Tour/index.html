@@ -109,7 +109,7 @@
           <div class="inspector-actions"><button id="focus-object" class="button subtle" type="button">Focus</button><button id="reset-object" class="button subtle" type="button">Restore</button><button id="remove-object" class="button quiet danger" type="button">Remove</button></div>
         </section>
 
-        <div class="viewport-bottom"><div class="navigation-controls" role="group" aria-label="Navigation mode"><button id="orbit-mode" class="active" type="button" aria-pressed="true">Orbit</button><button id="walk-mode" type="button" aria-pressed="false">Walk</button></div><p id="navigation-hint">Drag to orbit <span>·</span> Scroll to zoom <span>·</span> Click to select</p><span class="axis-label" title="Three.js uses Y as the vertical axis">Y UP</span></div>
+        <div class="viewport-bottom"><div class="navigation-controls" role="group" aria-label="Navigation mode"><button id="orbit-mode" class="active" type="button" aria-pressed="true">Orbit</button><button id="walk-mode" type="button" aria-pressed="false">Walk</button></div><p id="navigation-hint">Drag to orbit <span>·</span> Scroll to zoom <span>·</span> Click to select</p><button id="furniture-button" class="button primary furniture-button" type="button" aria-haspopup="dialog" aria-controls="catalogue-dialog" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6M5 17v3m14-3v3M4 10a2 2 0 0 1 2 2v2h12v-2a2 2 0 1 1 4 0v5H2v-5a2 2 0 0 1 2-2Z"/></svg>Furniture</button><span class="axis-label" title="Three.js uses Y as the vertical axis">Y UP</span></div>
         <div id="walk-overlay" class="walk-overlay" hidden><h2>Take a look around</h2><p>W A S D to move · Mouse to look · Shift for faster movement</p><button id="start-walk" class="button primary" type="button">Enter walk mode</button><button id="cancel-walk" class="button quiet" type="button">Back to orbit</button></div>
         <div id="crosshair" class="crosshair" hidden aria-hidden="true">+</div>
         <div id="status" class="status-toast" role="status" aria-live="polite" hidden></div>
@@ -117,6 +117,15 @@
     </div>
     <input id="file-input" type="file" accept=".glb,model/gltf-binary" multiple hidden>
     <input id="folder-input" type="file" webkitdirectory multiple hidden>
+    <dialog id="catalogue-dialog" aria-labelledby="catalogue-title">
+      <div class="catalogue-heading"><div><span class="eyebrow">MAKE ROOM FOR YOUR STYLE</span><h2 id="catalogue-title">Furniture catalogue</h2></div><button id="close-catalogue" class="icon-button" type="button" aria-label="Close furniture catalogue">×</button></div>
+      <p class="catalogue-intro">Choose a piece to add it to your room, then use the handles to move, rotate or scale it.</p>
+      <label class="search catalogue-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="catalogue-search" type="search" placeholder="Find furniture" aria-label="Search furniture"></label>
+      <div class="catalogue-filter-row"><div id="catalogue-categories" class="catalogue-categories" role="group" aria-label="Furniture categories"></div><span id="catalogue-count" class="catalogue-count"></span></div>
+      <p id="catalogue-status" class="catalogue-status" role="status" aria-live="polite" hidden></p><button id="catalogue-retry" class="button subtle" type="button" hidden>Try again</button>
+      <div class="catalogue-scroll"><ul id="catalogue-items" class="catalogue-items" aria-label="Available furniture"></ul><p id="catalogue-empty" class="catalogue-empty" hidden>No furniture matches. Try another search or category.</p></div>
+      <p class="catalogue-footer">Add as many copies as you like. Each piece stays separate in your saved GLB.</p>
+    </dialog>
     <dialog id="new-scene-dialog" aria-labelledby="new-scene-title">
       <h2 id="new-scene-title">Start a new scene?</h2><p>This clears the current layout and opens a blank drawing grid. Save your scene first if you want to keep it.</p>
       <div class="export-actions"><button id="cancel-new-scene" class="button quiet" type="button">Cancel</button><button id="confirm-new-scene" class="button primary" type="button">Create empty scene</button></div>
@@ -186,6 +195,11 @@
         <p>Click a start point and each corner. <strong>Enter / Create walls</strong> finishes a wall path. For a floor, draw at least three corners, then click the green start point or choose <strong>Create floor</strong>. Floor thickness extends below its top level; walls start at their base level.</p>
         <p><strong>Axis lock</strong> defaults to the closest X/Z direction; choose X only, Z only, or Free for diagonals. <strong>B</strong> cycles these modes. <strong>Backspace / Back</strong> removes a corner; <strong>Escape / Cancel</strong> discards the outline. Right-drag to pan and scroll to zoom.</p>
         <p><strong>Done drawing</strong> returns to object editing. Each wall segment and floor stays individually selectable and is included in <strong>Save scene</strong>. <strong>Z / Shift+Z</strong> undo and redo corners while drawing, then completed wall paths, floors and object edits.</p>
+      </details>
+      <details class="help-step">
+        <summary>6. Furnish your room</summary>
+        <p>Choose <strong>Furniture</strong> at the bottom of the view. Search or filter the catalogue, then click a piece to add it. You can add multiple copies. The new piece is selected with <strong>Move</strong> handles ready; use <strong>Scale / Rotate</strong> or the numeric fields to adjust it.</p>
+        <p>Furniture starts on a nearby floor, or at the current drawing level in an empty scene. Select a floor first to furnish that level. Wall pieces start at the height shown in the catalogue; move them against your wall. <strong>Z / Shift+Z</strong> undo and redo additions and edits. Furniture is included in <strong>Save scene</strong> and remains individually editable when reopened.</p>
       </details>
       <p class="privacy-note">Your models are read in this browser and are not uploaded. Save your scene before refreshing; unsaved edits and imported files are cleared. Displayed coordinates are Three.js Y-up coordinates.</p>
     </dialog>

@@ -9,6 +9,8 @@ import { prepareAssetRoots, captureTransform, restoreTransform } from './placeme
 import { EditHistory } from './history.mjs';
 import { createExportGroup, sceneFilename } from './scene-export.mjs';
 import { DrawingTools } from './drawing.js';
+import { FurnitureCatalogue } from './catalogue.js';
+import { prepareFurniture, furnitureAnchor, furnitureName } from './furniture.mjs';
 
 const $ = id => document.getElementById(id);
 const cubeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9ZM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>';
@@ -24,6 +26,7 @@ let renderer, scene, camera, orbit, transform, walk, bounds, shadow, grid, groun
 let resizeObserver, frameRequest, toastTimer, lastTime = 0;
 let uniformScaleDrag = null;
 let drawing;
+let catalogue;
 const assetsByRoot = new WeakMap();
 const constructionCounts = { wall: 0, floor: 0 };
 const dragPointer = new THREE.Vector2();
@@ -153,26 +156,79 @@ function releaseAsset(asset) {
   if (!asset.record.assets.size) disposeResources(asset.record);
 }
 
-function addConstruction(roots, kind) {
+function addCreatedAssets(roots, { nameForRoot, filename, pivotMode, label }) {
   const assets = roots.map(root => {
-    let name;
-    do { name = `${kind === 'wall' ? 'Wall' : 'Floor'} ${++constructionCounts[kind]}`; } while (state.assets.some(asset => asset.name === name));
+    const name = nameForRoot();
     root.name = name;
     const record = collectResources(root);
-    const asset = { id: crypto.randomUUID(), root, meshes: [root], record, name, filename: 'Drawn in viewer', signature: `drawn:${root.uuid}`, metadata: { pivotMode: 'DRAWN', objectName: name }, original: captureTransform(root) };
-    root.userData.tourAssetId = asset.id;
+    const asset = { id: crypto.randomUUID(), root, meshes: [], record, name, filename, signature: `created:${root.uuid}`, metadata: { pivotMode, objectName: name }, original: captureTransform(root) };
+    root.traverse(mesh => {
+      if (!mesh.isMesh) return;
+      mesh.userData.tourAssetId = asset.id;
+      mesh.castShadow = mesh.receiveShadow = true;
+      asset.meshes.push(mesh);
+    });
     record.assets.add(asset); resources.add(record); assetsByRoot.set(root, asset);
     state.assets.push(asset); assetGroup.add(root);
     return asset;
   });
   state.isDemo = false;
-  editHistory.recordAddition(roots, kind === 'wall' ? 'Draw walls' : 'Draw floor', {
-    add: root => { const asset = assetsByRoot.get(root); state.assets.push(asset); assetGroup.add(root); },
+  editHistory.recordAddition(roots, label, {
+    add: root => {
+      const asset = assetsByRoot.get(root); state.assets.push(asset); assetGroup.add(root);
+      if (roots.length === 1 && !drawing.active) selectAsset(asset);
+    },
     remove: root => detachAsset(assetsByRoot.get(root)),
     dispose: root => { const asset = assetsByRoot.get(root); if (!state.assets.includes(asset)) releaseAsset(asset); },
   });
   updateSceneBounds(); renderList(); updateSceneUI();
   return assets;
+}
+
+function addConstruction(roots, kind) {
+  return addCreatedAssets(roots, {
+    nameForRoot: () => {
+      let name;
+      do { name = `${kind === 'wall' ? 'Wall' : 'Floor'} ${++constructionCounts[kind]}`; } while (state.assets.some(asset => asset.name === name));
+      return name;
+    },
+    filename: 'Drawn in viewer', pivotMode: 'DRAWN', label: kind === 'wall' ? 'Draw walls' : 'Draw floor',
+  });
+}
+
+function openCatalogue() {
+  if (state.busy || state.exporting || transform.dragging) return;
+  if (drawing.hasDraft) return notify('Create or cancel the outline before adding furniture.');
+  drawing.setMode(null); leaveWalk(); setSidebar(false);
+  $('display-panel').hidden = true;
+  $('settings-button').setAttribute('aria-expanded', 'false');
+  catalogue.open();
+}
+
+async function addFurniture(item) {
+  if (state.busy || state.exporting || transform.dragging) throw new Error('Finish the current action first.');
+  const generation = state.generation;
+  const anchor = furnitureAnchor(THREE, state.assets, { preferred: orbit.target, selected: state.selected, elevation: drawing.settings.elevation });
+  let pendingResources;
+  setBusy(true, `Adding ${item.name.toLocaleLowerCase()}`);
+  try {
+    const response = await fetch(new URL(`demo/${encodeURIComponent(item.file)}`, import.meta.url), { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error('The model could not be loaded. Please try again.');
+    const gltf = await loader.parseAsync(await response.arrayBuffer(), '');
+    pendingResources = collectResources(gltf.scene);
+    if (generation !== state.generation) throw new Error('The scene changed before the model finished loading.');
+    const root = prepareFurniture(THREE, gltf, item, anchor);
+    const [asset] = addCreatedAssets([root], {
+      nameForRoot: () => furnitureName(item.name, state.assets), filename: 'Furniture catalogue', pivotMode: 'FURNITURE', label: 'Add furniture',
+    });
+    pendingResources = null; // The asset now owns these GPU resources.
+    $('search').value = '';
+    selectAsset(asset); setTransformMode('translate'); frameBounds(bounds);
+    notify(`${asset.name} added. Drag the Move handles to position it; use Scale or Rotate to adjust it.`, false, 5000);
+  } catch (error) {
+    if (pendingResources) disposeResources(pendingResources);
+    throw error;
+  } finally { setBusy(false); }
 }
 
 function clearScene(cancelLoading = true) {
@@ -198,6 +254,7 @@ function updateSceneUI() {
   $('scene-description').textContent = state.isDemo ? 'A space to explore. Bring your own next.' : 'Separate models. One complete space.';
   $('empty-state').hidden = state.assets.length > 0 || state.busy || drawing?.active;
   $('new-scene').disabled = $('build-button').disabled = state.busy || state.exporting || Boolean(transform?.dragging);
+  $('furniture-button').disabled = state.busy || state.exporting || Boolean(transform?.dragging);
   $('restore-all').disabled = !state.assets.length;
   $('clear-scene').disabled = !state.assets.length;
   $('fit-scene').disabled = !state.assets.length && !drawing?.active;
@@ -261,7 +318,7 @@ function selectAsset(asset) {
   if (asset) {
     $('selected-name').textContent = asset.name;
     $('selected-source').textContent = asset.filename;
-    $('pivot-description').textContent = asset.metadata?.pivotMode === 'DRAWN' ? 'Drawn object pivot · Y-up coordinates' : asset.metadata?.pivotMode ?
+    $('pivot-description').textContent = asset.metadata?.pivotMode === 'FURNITURE' ? 'Furniture pivot · Y-up coordinates' : asset.metadata?.pivotMode === 'DRAWN' ? 'Drawn object pivot · Y-up coordinates' : asset.metadata?.pivotMode ?
       (asset.metadata.pivotMode === 'OBJECT' ? 'Original Blender pivot · Y-up coordinates' : 'Geometry-center pivot · Y-up coordinates') : 'Pivot stored in the GLB';
     setSidebar(false);
   }
@@ -646,6 +703,7 @@ function stepWalk(delta) {
 }
 
 function bindUI() {
+  $('furniture-button').addEventListener('click', openCatalogue);
   const openDrawing = () => {
     if (state.busy || state.exporting || transform.dragging) return;
     if (drawing.hasDraft) return notify('Create or cancel the outline before leaving drawing mode.');
@@ -931,6 +989,7 @@ async function init() {
       updateSelection(); updateSceneBounds(); updateSceneUI();
     },
   });
+  catalogue = new FurnitureCatalogue(addFurniture);
   bindUI();
   renderList(); updateSceneUI();
   frameRequest = requestAnimationFrame(animate);
