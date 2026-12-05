@@ -290,6 +290,7 @@ export default function EntryEditor() {
 
     // Caption State
     const [editingCaptionIndex, setEditingCaptionIndex] = useState(null);
+    const [batchCaptionIndex, setBatchCaptionIndex] = useState(null);
     const [lightboxImage, setLightboxImage] = useState(null);
     const [zoomLevel, setZoomLevel] = useState(1);
     const [entryImageColumns, setEntryImageColumns] = useState(2);
@@ -619,6 +620,8 @@ export default function EntryEditor() {
 
     useEffect(() => {
         const handleKeyDown = (e) => {
+            // The batch dialog owns keyboard actions until it closes.
+            if (batchCaptionIndex !== null) return;
             // Save: Cmd+S or Ctrl+S
             if ((e.metaKey || e.ctrlKey) && e.key === 's') {
                 e.preventDefault();
@@ -669,7 +672,7 @@ export default function EntryEditor() {
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [isEditing, content, title, selectedTags, mood, subEntries, numericEntries, images, date, lightboxImage, editingCaptionIndex, showDeleteConfirm, showDuplicateConfirm, showMissingTitleConfirm, showPasteSplitConfirm, stopClipboardTyping, requestQuitEditing]);
+    }, [isEditing, content, title, selectedTags, mood, subEntries, numericEntries, images, date, lightboxImage, editingCaptionIndex, batchCaptionIndex, showDeleteConfirm, showDuplicateConfirm, showMissingTitleConfirm, showPasteSplitConfirm, stopClipboardTyping, requestQuitEditing]);
 
     // Auto-save logic
     useEffect(() => {
@@ -2398,6 +2401,18 @@ export default function EntryEditor() {
                             )}
                         </div>
 
+                        <button
+                            type="button"
+                            onClick={() => setBatchCaptionIndex(0)}
+                            disabled={uploading || uploadQueueCount > 0 || images.length === 0}
+                            aria-haspopup="dialog"
+                            title={uploading ? 'Wait for all images to finish uploading' : images.length === 0 ? 'Upload an image to add captions' : 'Caption each image in order'}
+                            className="mb-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm font-semibold text-primary transition-colors enabled:hover:bg-primary/20 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-text-muted disabled:opacity-50"
+                        >
+                            <PenTool className="h-4 w-4" aria-hidden="true" />
+                            Quick batch image caption
+                        </button>
+
                         <div className="-mr-4 pr-4">
                             <div
                                 ref={clipboardFocusRef}
@@ -3019,6 +3034,20 @@ export default function EntryEditor() {
                     </button>
                 </div>
             </Modal>
+
+            {isEditing && batchCaptionIndex !== null && images[batchCaptionIndex] && (
+                <ImageCaptionEditor
+                    image={images[batchCaptionIndex]}
+                    images={images}
+                    batchIndex={batchCaptionIndex}
+                    onPrevious={() => setBatchCaptionIndex((index) => Math.max(0, index - 1))}
+                    onClose={() => setBatchCaptionIndex(null)}
+                    onSave={(updatedImage) => {
+                        setImages((current) => current.map((image, index) => index === batchCaptionIndex ? updatedImage : image));
+                        setBatchCaptionIndex(batchCaptionIndex < images.length - 1 ? batchCaptionIndex + 1 : null);
+                    }}
+                />
+            )}
 
             {editingCaptionIndex !== null && images[editingCaptionIndex] && (
                 <ImageCaptionEditor

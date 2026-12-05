@@ -64,6 +64,14 @@
 }
 
 @layer components {
+  .journal-batch-caption-modal {
+    --caption-modal-gap: clamp(0.5rem, 2vw, 1rem);
+    padding-top: max(var(--caption-modal-gap), env(safe-area-inset-top));
+    padding-right: max(var(--caption-modal-gap), env(safe-area-inset-right));
+    padding-bottom: max(var(--caption-modal-gap), env(safe-area-inset-bottom));
+    padding-left: max(var(--caption-modal-gap), env(safe-area-inset-left));
+  }
+
   .glass-card {
     @apply bg-glass-bg backdrop-blur-xl border border-glass-border rounded-xl shadow-lg;
   }
