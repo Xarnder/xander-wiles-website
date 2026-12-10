@@ -22,7 +22,7 @@ const transformModes = {
   scale: { property: 'scale', label: 'Scale · 1 = original size', step: '0.01', help: 'Drag a colored box to scale one axis. Drag the white center up or right to scale evenly.' },
   rotate: { property: 'rotation', label: 'Rotation · degrees', step: '1', help: 'Drag a colored ring to rotate around that axis at the object’s own pivot.' },
 };
-const state = { assets: [], selected: null, isDemo: true, busy: false, exporting: false, generation: 0, transform: 'translate', walk: false, dragLook: false };
+const state = { assets: [], selected: null, isDemo: true, busy: false, exporting: false, generation: 0, transform: 'translate', editing: false, walk: false, dragLook: false };
 let renderer, scene, camera, orbit, transform, walk, bounds, shadow, grid, ground, selectionBox, pivot;
 let resizeObserver, frameRequest, toastTimer, lastTime = 0;
 let uniformScaleDrag = null;
@@ -43,12 +43,11 @@ const downloadURLs = new Set();
 const editHistory = new EditHistory();
 
 function updateHistoryUI() {
-  const unavailable = state.busy || state.exporting || state.walk || transform?.dragging;
-  $('undo-edit').disabled = unavailable || !editHistory.canUndo;
-  $('redo-edit').disabled = unavailable || !editHistory.canRedo;
-  const draft = drawing?.active && (drawing.hasDraft || drawing.future.length);
-  $('draw-undo').disabled = unavailable || !(drawing?.hasDraft || editHistory.canUndo);
-  $('draw-redo').disabled = unavailable || !(draft ? drawing.future.length : editHistory.canRedo);
+  $('edit-mode').disabled = state.busy || state.exporting || Boolean(transform?.dragging);
+  const unavailable = !state.editing || $('edit-mode').disabled || state.walk;
+  const drawingHistory = drawing?.active && (drawing.hasDraft || drawing.future.length);
+  $('undo-edit').disabled = unavailable || !(drawing?.hasDraft || editHistory.canUndo);
+  $('redo-edit').disabled = unavailable || !(drawingHistory ? drawing.future.length : editHistory.canRedo);
 }
 
 function recordEdit(assets, label, change) {
@@ -59,7 +58,7 @@ function recordEdit(assets, label, change) {
 }
 
 function travelHistory(direction) {
-  if (state.busy || state.exporting || state.walk || transform.dragging) return;
+  if (!state.editing || state.busy || state.exporting || state.walk || transform.dragging) return;
   if (drawing?.travelHistory(direction)) return;
   const label = editHistory[direction]();
   if (label) {
@@ -276,6 +275,7 @@ function renderList() {
     item.classList.toggle('is-hidden', !asset.root.visible);
     const select = document.createElement('button');
     select.type = 'button';
+    select.disabled = !state.editing;
     select.className = 'object-select';
     select.setAttribute('aria-pressed', String(asset === state.selected));
     const icon = document.createElement('span');
@@ -288,6 +288,7 @@ function renderList() {
     select.addEventListener('click', () => selectAsset(asset));
     const visibility = document.createElement('button');
     visibility.type = 'button';
+    visibility.hidden = !state.editing;
     visibility.className = 'visibility-button';
     visibility.innerHTML = asset.root.visible ? eyeIcon : hiddenIcon;
     visibility.setAttribute('aria-label', `${asset.root.visible ? 'Hide' : 'Show'} ${asset.name}`);
@@ -311,6 +312,7 @@ function renderList() {
 }
 
 function selectAsset(asset) {
+  if (asset && !state.editing) return;
   if (asset && drawing?.active) {
     if (drawing.hasDraft) return notify('Create or cancel the outline before selecting an object.');
     drawing.setMode(null);
@@ -374,7 +376,7 @@ function setTransformMode(mode) {
 }
 
 function editTransformValue(axis, input) {
-  if (!state.selected || state.walk || !state.selected.root.visible) return;
+  if (!state.editing || !state.selected || state.walk || !state.selected.root.visible) return;
   const value = Number(input.value);
   if (!input.value.trim() || !Number.isFinite(value) || (state.transform === 'scale' && value < 0.01)) {
     notify(state.transform === 'scale' ? 'Enter a scale of 0.01 or more.' : 'Enter a valid number.', true);
@@ -479,7 +481,7 @@ function setBusy(value, label = 'Loading models') {
 }
 
 async function importFiles(input) {
-  if (state.busy || state.exporting) return;
+  if (!state.editing || state.busy || state.exporting) return;
   const files = [...input].filter(file => /\.glb$/i.test(file.name));
   if (!files.length) return notify('Choose one or more .glb files. Textures should be embedded in each GLB.', true);
   drawing.setMode(null);
@@ -629,6 +631,35 @@ function setSidebar(open) {
   $('sidebar-toggle').setAttribute('aria-expanded', String(open && compact));
 }
 
+function updateOrbitHint() {
+  if (state.walk) return;
+  const hint = drawing?.active
+    ? 'Click to draw · Right-drag to pan · Scroll to zoom'
+    : 'Drag to orbit · Scroll to zoom' + (state.editing ? ' · Click to select' : '');
+  $('navigation-hint').textContent = hint;
+  $('canvas-container').setAttribute('aria-label', `3D view. ${hint.replaceAll(' · ', '. ')}.`);
+}
+
+function toggleEditMode() {
+  if ($('edit-mode').disabled) return;
+  if (drawing.hasDraft) return notify('Create or cancel the outline before returning to view mode.');
+  state.editing = !state.editing;
+  $('edit-mode').textContent = state.editing ? 'Back to view mode' : 'Enable edit mode';
+  for (const control of document.querySelectorAll('[data-edit-only]')) control.hidden = !state.editing;
+  $('empty-description').textContent = state.editing
+    ? 'Draw walls and floors, or bring in your GLB models.'
+    : 'Enable edit mode to draw walls and floors or import GLB models.';
+  if (!state.editing) {
+    drawing.setMode(null);
+    selectAsset(null);
+    $('drop-overlay').hidden = true;
+  } else {
+    renderList();
+  }
+  updateOrbitHint();
+  updateSceneUI();
+}
+
 function leaveWalk() {
   if (walk?.isLocked) walk.unlock();
   state.walk = false;
@@ -640,7 +671,7 @@ function leaveWalk() {
   $('walk-mode').classList.remove('active');
   $('orbit-mode').setAttribute('aria-pressed', 'true');
   $('walk-mode').setAttribute('aria-pressed', 'false');
-  $('navigation-hint').innerHTML = drawing?.active ? 'Click to draw · Right-drag to pan · Scroll to zoom' : 'Drag to orbit <span>·</span> Scroll to zoom <span>·</span> Click to select';
+  updateOrbitHint();
   if (orbit) orbit.enabled = true;
   if (selectionBox) updateSelection();
   updateHistoryUI();
@@ -705,6 +736,7 @@ function stepWalk(delta) {
 }
 
 function bindUI() {
+  $('edit-mode').addEventListener('click', toggleEditMode);
   $('furniture-button').addEventListener('click', openCatalogue);
   const openDrawing = () => {
     if (state.busy || state.exporting || transform.dragging) return;
@@ -724,8 +756,6 @@ function bindUI() {
   });
   $('confirm-new-scene').addEventListener('click', newScene);
   $('cancel-new-scene').addEventListener('click', () => $('new-scene-dialog').close());
-  $('draw-undo').addEventListener('click', () => travelHistory('undo'));
-  $('draw-redo').addEventListener('click', () => travelHistory('redo'));
   $('save-scene').addEventListener('click', openExportDialog);
   $('export-hidden').addEventListener('change', updateExportSummary);
   $('export-confirm').addEventListener('click', saveSceneGLB);
@@ -797,7 +827,7 @@ function bindUI() {
   document.addEventListener('keydown', event => {
     if (/INPUT|TEXTAREA|SELECT/.test(event.target.tagName) || event.target.isContentEditable || document.querySelector('dialog[open]')) return;
     if (drawing.handleKey(event)) return;
-    if (!state.walk && !event.altKey && (event.code === 'KeyZ' ||
+    if (state.editing && !state.walk && !event.altKey && (event.code === 'KeyZ' ||
         (event.code === 'KeyY' && (event.ctrlKey || event.metaKey)))) {
       event.preventDefault();
       if (!event.repeat) travelHistory(event.shiftKey || event.code === 'KeyY' ? 'redo' : 'undo');
@@ -822,9 +852,11 @@ function bindUI() {
   let dragDepth = 0;
   window.addEventListener('dragenter', event => {
     if (!event.dataTransfer?.types.includes('Files')) return;
-    event.preventDefault(); dragDepth++; $('drop-overlay').hidden = false;
+    event.preventDefault();
+    if (!state.editing) return;
+    dragDepth++; $('drop-overlay').hidden = false;
   });
-  window.addEventListener('dragover', event => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } });
+  window.addEventListener('dragover', event => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = state.editing ? 'copy' : 'none'; } });
   window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('drop-overlay').hidden = true; });
   window.addEventListener('drop', event => { event.preventDefault(); dragDepth = 0; $('drop-overlay').hidden = true; importFiles(event.dataTransfer.files); });
   let start = null;
@@ -852,13 +884,13 @@ function bindUI() {
   renderer.domElement.addEventListener('pointerdown', event => {
     // TransformControls handles pointerdown first. Remember its claim because
     // it clears its axis on pointerup, before our object-selection handler runs.
-    start = event.button === 0 ? [event.clientX, event.clientY, transform.dragging] : null;
+    start = state.editing && event.button === 0 ? [event.clientX, event.clientY, transform.dragging] : null;
     uniformScaleDrag = state.transform === 'scale' && transform.dragging && transform.axis === 'XYZ' ?
       { x: event.clientX, y: event.clientY, scale: state.selected.root.scale.clone() } : null;
   });
   renderer.domElement.addEventListener('pointerup', event => {
     uniformScaleDrag = null;
-    if (!start || start[2] || state.walk || drawing.active || transform.dragging) { start = null; return; }
+    if (!state.editing || !start || start[2] || state.walk || drawing.active || transform.dragging) { start = null; return; }
     const moved = Math.hypot(event.clientX - start[0], event.clientY - start[1]);
     start = null;
     if (moved > 5) return;
@@ -991,7 +1023,6 @@ async function init() {
         selectAsset(null); setSidebar(false);
         $('display-panel').hidden = true;
         $('settings-button').setAttribute('aria-expanded', 'false');
-        $('navigation-hint').textContent = 'Click to draw · Right-drag to pan · Scroll to zoom';
       }
       updateSelection(); updateSceneBounds(); updateSceneUI();
     },

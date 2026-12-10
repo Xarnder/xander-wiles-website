@@ -4,8 +4,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { SSRPass } from 'three/addons/postprocessing/SSRPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { MaterialReflectionPass } from './reflection-pass.js';
 
 const $ = id => document.getElementById(id);
 
@@ -119,8 +119,7 @@ export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, no
     composer.setPixelRatio(1);
     const { x: width, y: height } = renderer.getSize(new THREE.Vector2());
     if ($('ssr').checked) {
-      ssr = new SSRPass({ renderer, scene, camera, width, height, selects: null });
-      ssr.opacity = 0.5;
+      ssr = new MaterialReflectionPass({ renderer, scene, camera, width, height });
       composer.addPass(ssr);
     } else composer.addPass(new RenderPass(scene, camera));
     if ($('ssao').checked) {

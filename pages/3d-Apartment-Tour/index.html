@@ -21,9 +21,14 @@
       </div>
       <div class="header-actions">
         <button id="help-button" class="help-button" type="button" aria-label="Blender add-on and viewer help" aria-haspopup="dialog" aria-controls="help-dialog" title="Blender add-on and viewer help"><span aria-hidden="true">?</span></button>
-        <button id="new-scene" class="button subtle" type="button" disabled>New scene</button>
+        <button id="edit-mode" class="button primary" type="button" disabled>Enable edit mode</button>
+        <div class="edit-history" role="group" aria-label="Edit history" data-edit-only hidden>
+          <button id="undo-edit" class="icon-button" type="button" title="Undo" aria-label="Undo" aria-keyshortcuts="z Control+z Meta+z" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-2"/></svg></button>
+          <button id="redo-edit" class="icon-button" type="button" title="Redo" aria-label="Redo" aria-keyshortcuts="Shift+z Control+Shift+z Meta+Shift+z Control+y Meta+y" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10h2"/></svg></button>
+        </div>
+        <button id="new-scene" class="button subtle" type="button" disabled data-edit-only hidden>New scene</button>
         <button id="save-scene" class="button subtle" type="button" title="Save the edited scene as a GLB for Blender" disabled>Save scene</button>
-        <button id="import-button" class="button primary" type="button"><span aria-hidden="true">＋</span> Import models</button>
+        <button id="import-button" class="button subtle" type="button" data-edit-only hidden><span aria-hidden="true">＋</span> Import models</button>
       </div>
     </header>
 
@@ -31,7 +36,7 @@
       <aside id="sidebar" class="sidebar" aria-label="Scene objects">
         <div class="sidebar-heading"><div><span class="eyebrow">YOUR SCENE</span><h2 id="scene-title">Small House Version 3</h2></div><span id="asset-count" class="count">0</span><button id="sidebar-close" class="icon-button mobile-only" type="button" aria-label="Close objects">×</button></div>
         <p id="scene-description" class="sidebar-description">A space to explore. Bring your own next.</p>
-        <div class="import-zone" id="import-zone">
+        <div class="import-zone" id="import-zone" data-edit-only hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M4 15v5h16v-5"/></svg>
           <button id="choose-files" type="button">Choose GLB files</button>
           <span>or drop them into the scene</span>
@@ -40,17 +45,17 @@
         <div id="import-progress" class="import-progress" hidden><label for="load-progress" id="progress-label">Loading models</label><progress id="load-progress" max="1" value="0"></progress></div>
         <div id="import-errors" class="import-errors" role="alert" hidden></div>
         <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="search" type="search" placeholder="Find an object" aria-label="Find an object"></label>
-        <div class="list-heading"><span>Objects</span><button id="show-all" type="button">Show all</button></div>
+        <div class="list-heading"><span>Objects</span><button id="show-all" type="button" data-edit-only hidden>Show all</button></div>
         <ul id="object-list" class="object-list" aria-label="Objects in the apartment"></ul>
-        <div class="sidebar-footer"><button id="restore-all" class="button subtle" type="button">Restore layout</button><button id="clear-scene" class="button quiet" type="button">Clear</button></div>
+        <div class="sidebar-footer" data-edit-only hidden><button id="restore-all" class="button subtle" type="button">Restore layout</button><button id="clear-scene" class="button quiet" type="button">Clear</button></div>
       </aside>
 
       <section id="viewport" class="viewport" aria-label="Interactive 3D apartment">
-        <div id="canvas-container" tabindex="0" aria-label="3D view. Drag to orbit, scroll to zoom, click an object to select it."></div>
+        <div id="canvas-container" tabindex="0" aria-label="3D view. Drag to orbit, scroll to zoom."></div>
         <div class="viewport-top">
           <button id="sidebar-toggle" aria-controls="sidebar" class="button canvas-button mobile-only" type="button" aria-expanded="false">Objects</button>
           <span id="scene-badge" class="scene-badge">SMALL HOUSE VERSION 3</span>
-          <div class="view-tools"><button id="build-button" class="button canvas-button" type="button" disabled aria-expanded="false" aria-controls="build-panel">Build</button><button id="fit-scene" class="button canvas-button" type="button" title="Fit the entire scene">Fit scene</button><button id="top-view" class="button canvas-button" type="button">Top view</button><button id="settings-button" class="button canvas-button" type="button" aria-controls="display-panel" aria-expanded="false">Settings</button></div>
+          <div class="view-tools"><button id="build-button" class="button canvas-button" type="button" disabled aria-expanded="false" aria-controls="build-panel" data-edit-only hidden>Build</button><button id="fit-scene" class="button canvas-button" type="button" title="Fit the entire scene">Fit scene</button><button id="top-view" class="button canvas-button" type="button">Top view</button><button id="settings-button" class="button canvas-button" type="button" aria-controls="display-panel" aria-expanded="false">Settings</button></div>
         </div>
         <section id="build-panel" class="build-panel panel" aria-label="Wall and floor drawing" hidden>
           <div class="build-heading"><h2>Draw your space</h2><button id="draw-pan" class="button subtle mobile-only" type="button" aria-pressed="false">Pan view</button><button id="done-drawing" class="button quiet" type="button">Done drawing</button></div>
@@ -72,7 +77,6 @@
           <output id="draw-measure" class="draw-measure">0 points</output>
           <div class="draw-actions"><button id="finish-drawing" class="button primary" type="button" disabled>Create walls</button><button id="back-drawing" class="button subtle" type="button" title="Remove the last corner (Backspace)" disabled>Back</button><button id="cancel-drawing" class="button quiet" type="button" title="Cancel this outline (Escape)" disabled>Cancel</button></div>
           <p class="draw-shortcuts">Enter to create · Backspace to step back · Esc to cancel<br>Right-drag to pan · Scroll to zoom</p>
-          <div class="history-actions" role="group" aria-label="Drawing history"><button id="draw-undo" class="button subtle" type="button" disabled>Undo <kbd>Z</kbd></button><button id="draw-redo" class="button subtle" type="button" disabled>Redo <kbd>⇧ Z</kbd></button></div>
         </section>
         <div id="display-panel" class="display-panel panel" hidden>
           <h3>Graphics &amp; view</h3>
@@ -152,7 +156,7 @@
               <input id="env-file" type="file" accept=".hdr,.png,.jpg,.jpeg" />
             </div>
           </details>
-          <details>
+          <details data-edit-only hidden>
             <summary>Point lights</summary>
             <div class="settings-fields">
               <button id="add-light" class="button subtle">Add point light</button>
@@ -191,9 +195,9 @@
             </div>
           </details>
           <button id="display-help" class="button subtle" type="button">Export and import help</button>
-          <button id="load-demo" class="button subtle" type="button">Load Small House Version 3</button>
+          <button id="load-demo" class="button subtle" type="button" data-edit-only hidden>Load Small House Version 3</button>
         </div>
-        <div id="empty-state" class="empty-state" hidden><div class="empty-mark" aria-hidden="true">◇</div><h2>Your apartment starts here</h2><p>Draw walls and floors, or bring in your GLBs.<br>Their saved layout comes with them.</p><button id="empty-build" class="button primary" type="button">Draw walls &amp; floors</button><button id="empty-import" class="button subtle" type="button">Import models</button><button id="empty-demo" class="button quiet" type="button">Explore Small House Version 3</button></div>
+        <div id="empty-state" class="empty-state" hidden><div class="empty-mark" aria-hidden="true">◇</div><h2>Your apartment starts here</h2><p id="empty-description">Enable edit mode to draw walls and floors or import GLB models.</p><button id="empty-build" class="button primary" type="button" data-edit-only hidden>Draw walls &amp; floors</button><button id="empty-import" class="button subtle" type="button" data-edit-only hidden>Import models</button><button id="empty-demo" class="button quiet" type="button">Explore Small House Version 3</button></div>
         <div id="loading-state" class="loading-state"><span class="spinner"></span><p>Opening the apartment…</p></div>
         <div id="drop-overlay" class="drop-overlay" hidden><span>＋</span><h2>Bring your space in</h2><p>Drop your GLB files to assemble the scene</p></div>
         <div id="webgl-error" class="empty-state" hidden><h2>3D rendering is unavailable</h2><p id="webgl-error-text">Enable hardware acceleration or try another browser.</p></div>
@@ -212,15 +216,11 @@
             <div class="coordinates"><label class="axis-x">X<input id="transform-x" aria-label="Position X" type="number" step="0.01"></label><label class="axis-y">Y<input id="transform-y" aria-label="Position Y" type="number" step="0.01"></label><label class="axis-z">Z<input id="transform-z" aria-label="Position Z" type="number" step="0.01"></label></div>
           </fieldset>
           <p class="transform-shortcuts"><kbd>G</kbd> Move <kbd>S</kbd> Scale <kbd>R</kbd> Rotate</p>
-          <div class="history-actions" role="group" aria-label="Edit history">
-            <button id="undo-edit" class="button subtle" type="button" title="Undo (Z or Ctrl/Cmd+Z)" aria-keyshortcuts="z Control+z Meta+z" disabled>Undo <kbd>Z</kbd></button>
-            <button id="redo-edit" class="button subtle" type="button" title="Redo (Shift+Z or Ctrl/Cmd+Y)" aria-keyshortcuts="Shift+z Control+Shift+z Meta+Shift+z Control+y Meta+y" disabled>Redo <kbd>⇧ Z</kbd></button>
-          </div>
           <p id="pivot-description" class="pivot-description">Original Blender pivot</p>
           <div class="inspector-actions"><button id="focus-object" class="button subtle" type="button">Focus</button><button id="reset-object" class="button subtle" type="button">Restore</button><button id="remove-object" class="button quiet danger" type="button">Remove</button></div>
         </section>
 
-        <div class="viewport-bottom"><div class="navigation-controls" role="group" aria-label="Navigation mode"><button id="orbit-mode" class="active" type="button" aria-pressed="true">Orbit</button><button id="walk-mode" type="button" aria-pressed="false">Walk</button></div><p id="navigation-hint">Drag to orbit <span>·</span> Scroll to zoom <span>·</span> Click to select</p><button id="furniture-button" class="button primary furniture-button" type="button" aria-haspopup="dialog" aria-controls="catalogue-dialog" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6M5 17v3m14-3v3M4 10a2 2 0 0 1 2 2v2h12v-2a2 2 0 1 1 4 0v5H2v-5a2 2 0 0 1 2-2Z"/></svg>Furniture</button><span class="axis-label" title="Three.js uses Y as the vertical axis">Y UP</span></div>
+        <div class="viewport-bottom"><div class="navigation-controls" role="group" aria-label="Navigation mode"><button id="orbit-mode" class="active" type="button" aria-pressed="true">Orbit</button><button id="walk-mode" type="button" aria-pressed="false">Walk</button></div><p id="navigation-hint">Drag to orbit <span>·</span> Scroll to zoom</p><button id="furniture-button" class="button primary furniture-button" type="button" aria-haspopup="dialog" aria-controls="catalogue-dialog" disabled data-edit-only hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6M5 17v3m14-3v3M4 10a2 2 0 0 1 2 2v2h12v-2a2 2 0 1 1 4 0v5H2v-5a2 2 0 0 1 2-2Z"/></svg>Furniture</button><span class="axis-label" title="Three.js uses Y as the vertical axis">Y UP</span></div>
         <div id="walk-overlay" class="walk-overlay" hidden><h2>Take a look around</h2><p>W A S D to move · Mouse to look · Shift for faster movement</p><button id="start-walk" class="button primary" type="button">Enter walk mode</button><button id="cancel-walk" class="button quiet" type="button">Back to orbit</button></div>
         <div id="crosshair" class="crosshair" hidden aria-hidden="true">+</div>
         <div id="status" class="status-toast" role="status" aria-live="polite" hidden></div>
@@ -293,7 +293,7 @@
       </details>
       <details class="help-step">
         <summary>4. Edit, save and reopen a scene</summary>
-        <p>Use <strong>Move / Scale / Rotate</strong> handles or enter exact values. Shortcuts: <strong>G / S / R</strong> for modes, <strong>Z</strong> to undo, and <strong>Shift+Z</strong> to redo. <strong>Restore</strong> resets the selected object.</p>
+        <p>Choose <strong>Enable edit mode</strong>, then use <strong>Move / Scale / Rotate</strong> handles or enter exact values. Use <strong>Undo</strong> and <strong>Redo</strong> beside the mode button. Shortcuts: <strong>G / S / R</strong> for modes, <strong>Z</strong> to undo, and <strong>Shift+Z</strong> to redo. <strong>Restore</strong> resets the selected object.</p>
         <ol>
           <li>Choose <strong>Save scene · Save GLB</strong> to download the edited layout as one file, keeping the objects separate.</li>
           <li>To reopen it here, use <strong>Clear</strong> to replace your current layout, then <strong>Import models</strong> and select the saved GLB. Its objects remain individually editable.</li>
