@@ -19,6 +19,8 @@ const server = await createServer({
 const modulePath = '/src/lib/game/materials/';
 const { generateMaterialMaps } = await server.ssrLoadModule(modulePath + 'generateMaterialMaps.ts');
 const { resolveMaterialRecipe } = await server.ssrLoadModule(modulePath + 'materialPresets.ts');
+const { SurfaceCanvas, finalizeSurface } = await server.ssrLoadModule(modulePath + 'SurfaceCanvas.ts');
+const { gradientNoise, hash01 } = await server.ssrLoadModule(modulePath + 'noise/tileableNoise.ts');
 await server.close();
 
 // Slot name, Forest Drift surface, sRGB tint, roughness, metalness, opacity.
@@ -44,7 +46,7 @@ const finishes = {
   'Plastic White': ['glass', 'eceae4', 0.47],
   'Red Fabric': ['fabric', 'a04443', 0.94],
   'Seat Fabric': ['fabric', '646968', 0.93],
-  'Tan Carpet Fabric': ['fabric', 'b79d78', 0.99],
+  'Tan Carpet Fabric': ['carpet', 'b79d78', 0.99],
   'Weave chair': ['fabric', 'aa8d66', 0.92],
   'Whte Fabric': ['fabric', 'ebe6da', 0.96],
   Wall: ['plaster', 'e6dfd0', 0.89],
@@ -111,14 +113,47 @@ function png(size, rgba) {
     chunk('IEND', Buffer.alloc(0)),
   ]);
 }
+// Bake periodic noise at several physical scales into one colour/normal pair.
+function generateCarpet() {
+  const canvas = new SurfaceCanvas(512, 0.512, 0.512);
+  for (let y = 0; y < canvas.size; y++) {
+    const v = (y + 0.5) / canvas.size;
+    for (let x = 0; x < canvas.size; x++) {
+      const u = (x + 0.5) / canvas.size;
+      const nap = gradientNoise(u * 2, v * 3, 2, 3, 7141);
+      const clump = gradientNoise(u * 13, v * 9, 13, 9, 357);
+      // Bend the fine pile along the larger patches of nap to break up straight rows.
+      const tuft = gradientNoise(u * 119 + clump, v * 137 + nap, 119, 137, 820);
+      const yarn = gradientNoise(u * 213 + tuft, v * 85 + clump, 213, 85, 532);
+      const fuzz = hash01(x, y, 162) - 0.5;
+      const i = y * canvas.size + x;
+      const shade = 0.72 + nap * 0.028 + clump * 0.055 + tuft * 0.095 + yarn * 0.045 + fuzz * 0.045;
+      canvas.setColor(i, [shade, shade, shade]);
+      canvas.height[i] = clump * 0.0008 + tuft * 0.00065 + yarn * 0.0003 + fuzz * 0.00015;
+      canvas.roughness[i] = 0.99;
+    }
+  }
+  return finalizeSurface(canvas, { normalStrength: 0.7, ormSize: 32 });
+}
+
 function surface(type) {
   if (surfaces.has(type)) return surfaces.get(type);
-  const recipe = resolveMaterialRecipe(
-    type === 'planks' ? 'timber' : type,
-    { planks: type === 'planks', variant: type === 'paving' ? 'setts' : undefined },
-    'medium',
-  );
-  const { size, albedo, normal } = generateMaterialMaps(recipe);
+  const maps =
+    type === 'carpet'
+      ? generateCarpet()
+      : generateMaterialMaps(
+          resolveMaterialRecipe(
+            type === 'planks' ? 'timber' : type,
+            {
+              planks: type === 'planks',
+              variant: type === 'paving' ? 'setts' : undefined,
+              // Sixteen threads across a 32 mm repeat gives a 2 mm weave.
+              scale: type === 'fabric' ? 0.256 : 1,
+            },
+            'medium',
+          ),
+        );
+  const { size, albedo, normal } = maps;
   // Keep the generator's tonal detail and tint each shared tile with the house palette.
   let total = 0;
   for (let i = 0; i < albedo.length; i += 4) total += albedo[i + 1];
@@ -132,8 +167,8 @@ function surface(type) {
   const result = {
     map: texture(albedo),
     normal: texture(normal),
-    width: recipe.tileWidth,
-    height: recipe.tileHeight,
+    width: maps.tileWidth,
+    height: maps.tileHeight,
   };
   surfaces.set(type, result);
   return result;
@@ -162,7 +197,9 @@ function material(name) {
   slots.set(name, index);
   return index;
 }
-for (const file of (await readdir(source)).filter((f) => f.endsWith('.glb')).sort()) {
+const files = (await readdir(source)).filter((f) => f.endsWith('.glb')).sort();
+if (!files.length) throw new Error('The export directory contains no GLB files.');
+for (const file of files) {
   const bytes = await readFile(join(source, file));
   const end = 20 + bytes.readUInt32LE(12);
   const input = JSON.parse(bytes.subarray(20, end));
@@ -184,13 +221,15 @@ for (const file of (await readdir(source)).filter((f) => f.endsWith('.glb')).sor
   const mesh = input.meshes[node.mesh];
   const primitives = mesh.primitives.map((p) => {
     const attributes = {};
-    for (const key of ['POSITION', 'NORMAL', 'TEXCOORD_0']) {
+    const name = input.materials?.[p.material]?.name ?? 'Xander Wall';
+    const finish = finishes[name.replace(/^Xander /, '')];
+    if (!finish) throw new Error(`Add a finish for material “${name}” in ${file} before rebuilding.`);
+    const type = finish[0];
+    const tiled = ['grass', 'slate', 'plaster', 'planks', 'paving', 'carpet', 'fabric'].includes(type);
+    for (const key of tiled ? ['POSITION', 'NORMAL'] : ['POSITION', 'NORMAL', 'TEXCOORD_0']) {
       if (p.attributes[key] !== undefined) attributes[key] = accessor(p.attributes[key]);
     }
-    const name = input.materials?.[p.material]?.name ?? 'Xander Wall';
-    const type = finishes[name.replace(/^Xander /, '')][0];
-    if (['grass', 'slate', 'plaster', 'planks', 'paving'].includes(type)) {
-      // The Blender UV islands fit a baked atlas. Tile building surfaces in metres instead.
+    if (tiled) {
       const tile = surface(type);
       const position = input.accessors[p.attributes.POSITION];
       const normal = input.accessors[p.attributes.NORMAL];
@@ -200,12 +239,47 @@ for (const file of (await readdir(source)).filter((f) => f.endsWith('.glb')).sor
         return [0, 4, 8].map((offset) => binary.readFloatLE(start + offset));
       }
       const uv = Buffer.alloc(position.count * 8);
+      // Keep cloth UV seams and grain on curved surfaces. Convert the authored
+      // UVs to metres using the area of the same triangles in mesh and UV space.
+      let metresPerUV = 0;
+      const clothUV = input.accessors[p.attributes.TEXCOORD_0];
+      function readUV(i) {
+        const view = input.bufferViews[clothUV.bufferView];
+        const start = (view.byteOffset ?? 0) + (clothUV.byteOffset ?? 0) + i * (view.byteStride ?? 8);
+        return [binary.readFloatLE(start), binary.readFloatLE(start + 4)];
+      }
+      if (type === 'fabric' && clothUV) {
+        const indices = input.accessors[p.indices];
+        const base = (input.bufferViews[indices.bufferView].byteOffset ?? 0) + (indices.byteOffset ?? 0);
+        const stride = { 5121: 1, 5123: 2, 5125: 4 }[indices.componentType];
+        let meshArea = 0,
+          uvArea = 0;
+        for (let i = 0; i < indices.count; i += 3) {
+          const corners = [0, 1, 2].map((j) => binary.readUIntLE(base + (i + j) * stride, stride));
+          const [a, b, c] = corners.map((j) => vector(position, j));
+          const [d, e, f] = corners.map(readUV);
+          const area = Math.abs((e[0] - d[0]) * (f[1] - d[1]) - (e[1] - d[1]) * (f[0] - d[0]));
+          if (!area) continue;
+          const [x, y, z] = b.map((v, k) => v - a[k]);
+          const [u, v, w] = c.map((n, k) => n - a[k]);
+          meshArea += Math.hypot(y * w - z * v, z * u - x * w, x * v - y * u);
+          uvArea += area;
+        }
+        if (uvArea > 0) metresPerUV = Math.sqrt(meshArea / uvArea);
+      }
       for (let i = 0; i < position.count; i++) {
-        const [x, y, z] = vector(position, i);
-        const [nx, ny, nz] = vector(normal, i).map(Math.abs);
-        const horizontal = ny >= Math.max(nx, nz);
-        uv.writeFloatLE((horizontal || nz >= nx ? x : z) / tile.width, i * 8);
-        uv.writeFloatLE((horizontal ? z : -y) / tile.height, i * 8 + 4);
+        let u, v;
+        if (metresPerUV) {
+          [u, v] = readUV(i).map((value) => value * metresPerUV);
+        } else {
+          const [x, y, z] = vector(position, i);
+          const [nx, ny, nz] = vector(normal, i).map(Math.abs);
+          const horizontal = ny >= Math.max(nx, nz);
+          u = horizontal || nz >= nx ? x : z;
+          v = horizontal ? z : -y;
+        }
+        uv.writeFloatLE(u / tile.width, i * 8);
+        uv.writeFloatLE(v / tile.height, i * 8 + 4);
       }
       attributes.TEXCOORD_0 =
         doc.accessors.push({

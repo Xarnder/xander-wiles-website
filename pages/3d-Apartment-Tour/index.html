@@ -50,7 +50,7 @@
         <div class="viewport-top">
           <button id="sidebar-toggle" aria-controls="sidebar" class="button canvas-button mobile-only" type="button" aria-expanded="false">Objects</button>
           <span id="scene-badge" class="scene-badge">SMALL HOUSE VERSION 3</span>
-          <div class="view-tools"><button id="build-button" class="button canvas-button" type="button" disabled aria-expanded="false" aria-controls="build-panel">Build</button><button id="fit-scene" class="button canvas-button" type="button" title="Fit the entire scene">Fit scene</button><button id="top-view" class="button canvas-button" type="button">Top view</button><button id="settings-button" class="button canvas-button" type="button" aria-expanded="false">Display</button></div>
+          <div class="view-tools"><button id="build-button" class="button canvas-button" type="button" disabled aria-expanded="false" aria-controls="build-panel">Build</button><button id="fit-scene" class="button canvas-button" type="button" title="Fit the entire scene">Fit scene</button><button id="top-view" class="button canvas-button" type="button">Top view</button><button id="settings-button" class="button canvas-button" type="button" aria-controls="display-panel" aria-expanded="false">Settings</button></div>
         </div>
         <section id="build-panel" class="build-panel panel" aria-label="Wall and floor drawing" hidden>
           <div class="build-heading"><h2>Draw your space</h2><button id="draw-pan" class="button subtle mobile-only" type="button" aria-pressed="false">Pan view</button><button id="done-drawing" class="button quiet" type="button">Done drawing</button></div>
@@ -75,10 +75,121 @@
           <div class="history-actions" role="group" aria-label="Drawing history"><button id="draw-undo" class="button subtle" type="button" disabled>Undo <kbd>Z</kbd></button><button id="draw-redo" class="button subtle" type="button" disabled>Redo <kbd>⇧ Z</kbd></button></div>
         </section>
         <div id="display-panel" class="display-panel panel" hidden>
-          <h3>Scene display</h3>
-          <label class="check-row"><input id="show-grid" type="checkbox"> Show ground grid</label>
-          <label class="check-row"><input id="show-shadows" type="checkbox" checked> Soft shadows</label>
-          <label for="exposure">Brightness <output id="exposure-value">1.1</output></label><input id="exposure" type="range" min="0.4" max="2" step="0.1" value="1.1">
+          <h3>Graphics &amp; view</h3>
+          <details open>
+            <summary>View</summary>
+            <div class="settings-fields">
+              <label for="fov">
+                Vertical field of view
+                <output id="fov-value" for="fov">42°</output>
+              </label>
+              <input id="fov" type="range" min="10" max="150" step="1" value="42" />
+              <label class="check-row">
+                <input id="show-floor" type="checkbox" checked />
+                Ground plane
+              </label>
+              <label class="check-row">
+                <input id="show-grid" type="checkbox" />
+                Ground grid
+              </label>
+              <button id="reset-camera" class="button subtle">Reset camera</button>
+            </div>
+          </details>
+          <details>
+            <summary>Lighting</summary>
+            <div class="settings-fields">
+              <label for="exposure">
+                Brightness
+                <output id="exposure-value" for="exposure">1.1</output>
+              </label>
+              <input id="exposure" type="range" min="0.4" max="2" step="0.1" value="1.1" />
+              <label for="environment">
+                Environment intensity
+                <output id="environment-value" for="environment">0.65</output>
+              </label>
+              <input id="environment" type="range" min="0" max="5" step="0.05" value="0.65" />
+              <label for="sun">
+                Sun intensity
+                <output id="sun-value" for="sun">2.2</output>
+              </label>
+              <input id="sun" type="range" min="0" max="10" step="0.1" value="2.2" />
+              <label for="ambient">
+                Ambient intensity
+                <output id="ambient-value" for="ambient">1</output>
+              </label>
+              <input id="ambient" type="range" min="0" max="5" step="0.1" value="1" />
+            </div>
+          </details>
+          <details>
+            <summary>Rendering effects</summary>
+            <div class="settings-fields">
+              <label class="check-row">
+                <input id="show-shadows" type="checkbox" checked />
+                Soft shadows
+              </label>
+              <label class="check-row">
+                <input id="ssao" type="checkbox" checked />
+                Ambient occlusion (SSAO)
+              </label>
+              <label class="check-row">
+                <input id="gtao" type="checkbox" checked />
+                Cavity shadows (GTAO)
+              </label>
+              <label class="check-row">
+                <input id="ssr" type="checkbox" />
+                Screen-space reflections (SSR)
+              </label>
+            </div>
+          </details>
+          <details>
+            <summary>Environment</summary>
+            <div class="settings-fields">
+              <label for="background">
+                Background colour
+                <input type="color" id="background" value="#edf1f6" />
+              </label>
+              <label for="env-file">Environment image (HDR, PNG or JPEG)</label>
+              <input id="env-file" type="file" accept=".hdr,.png,.jpg,.jpeg" />
+            </div>
+          </details>
+          <details>
+            <summary>Point lights</summary>
+            <div class="settings-fields">
+              <button id="add-light" class="button subtle">Add point light</button>
+              <label class="check-row">
+                <input id="light-helpers" type="checkbox" checked />
+                Show light wireframes
+              </label>
+              <div id="light-editor" class="settings-fields" hidden>
+                <label for="light-list">Edit light</label>
+                <select id="light-list"></select>
+                <label for="light-color">
+                  Colour
+                  <input id="light-color" type="color" value="#ffffff" />
+                </label>
+                <label for="light-power">
+                  Intensity
+                  <output id="light-power-value" for="light-power">50</output>
+                </label>
+                <input id="light-power" type="range" min="0" max="200" step="1" value="50" />
+                <div class="light-position">
+                  <label>
+                    X (m)
+                    <input id="light-x" type="number" step="0.1" />
+                  </label>
+                  <label>
+                    Y (m)
+                    <input id="light-y" type="number" step="0.1" />
+                  </label>
+                  <label>
+                    Z (m)
+                    <input id="light-z" type="number" step="0.1" />
+                  </label>
+                </div>
+                <button id="remove-light" class="button subtle">Delete light</button>
+              </div>
+            </div>
+          </details>
           <button id="display-help" class="button subtle" type="button">Export and import help</button>
           <button id="load-demo" class="button subtle" type="button">Load Small House Version 3</button>
         </div>

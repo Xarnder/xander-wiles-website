@@ -4,6 +4,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+import { setupGraphics } from './graphics.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { prepareAssetRoots, captureTransform, restoreTransform } from './placement.mjs';
 import { EditHistory } from './history.mjs';
@@ -25,6 +26,7 @@ const state = { assets: [], selected: null, isDemo: true, busy: false, exporting
 let renderer, scene, camera, orbit, transform, walk, bounds, shadow, grid, ground, selectionBox, pivot;
 let resizeObserver, frameRequest, toastTimer, lastTime = 0;
 let uniformScaleDrag = null;
+let graphics;
 let drawing;
 let catalogue;
 const assetsByRoot = new WeakMap();
@@ -391,7 +393,7 @@ function updateSceneBounds() {
   bounds = new THREE.Box3();
   for (const asset of state.assets) if (asset.root.visible) bounds.expandByObject(asset.root, true);
   const valid = !bounds.isEmpty();
-  ground.visible = valid;
+  ground.visible = valid && $('show-floor').checked;
   grid.visible = valid && $('show-grid').checked && !drawing?.active;
   if (!valid) {
     orbit.minDistance = 0.05; orbit.maxDistance = 200;
@@ -754,6 +756,7 @@ function bindUI() {
     $('display-panel').hidden = !$('display-panel').hidden;
     $('settings-button').setAttribute('aria-expanded', String(!$('display-panel').hidden));
   });
+  $('show-floor').addEventListener('change', updateSceneBounds);
   $('show-grid').addEventListener('change', updateSceneBounds);
   $('show-shadows').addEventListener('change', event => { renderer.shadowMap.enabled = event.target.checked; scene.traverse(object => { if (object.material) for (const m of Array.isArray(object.material) ? object.material : [object.material]) m.needsUpdate = true; }); });
   $('exposure').addEventListener('input', event => { renderer.toneMappingExposure = Number(event.target.value); $('exposure-value').value = event.target.value; });
@@ -878,7 +881,7 @@ function animate(time) {
     state.selected.root.getWorldPosition(pivot.position);
     state.selected.root.getWorldQuaternion(pivot.quaternion);
   }
-  renderer.render(scene, camera);
+  graphics.render();
 }
 
 async function init() {
@@ -899,7 +902,8 @@ async function init() {
   orbit.dampingFactor = 0.08;
   orbit.maxPolarAngle = Math.PI * 0.49;
   orbit.target.set(0, 0.8, 0);
-  scene.add(assetGroup, new THREE.HemisphereLight(0xe9f2ff, 0x99a7b5, 1));
+  const ambient = new THREE.HemisphereLight(0xe9f2ff, 0x99a7b5, 1);
+  scene.add(assetGroup, ambient);
   const environment = new RoomEnvironment();
   const pmrem = new THREE.PMREMGenerator(renderer);
   const environmentTarget = pmrem.fromScene(environment, 0.04);
@@ -966,10 +970,13 @@ async function init() {
     orbit.target.copy(camera.position).addScaledVector(direction, 2);
     leaveWalk();
   });
+  graphics = setupGraphics({ renderer, scene, camera, orbit, sun: shadow, ambient, notify,
+    resetView: () => frameBounds(bounds) });
   resizeObserver = new ResizeObserver(() => {
     const { width, height } = container.getBoundingClientRect();
     if (width < 1 || height < 1) return;
     renderer.setSize(width, height);
+    graphics.resize(width, height);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
   });
@@ -1001,6 +1008,7 @@ async function init() {
     downloadURLs.clear();
     drawing.dispose(); editHistory.clear();
     for (const record of resources) disposeResources(record);
+    graphics.dispose();
     environmentTarget.dispose(); transform.dispose(); orbit.dispose(); walk.dispose();
     ground.geometry.dispose(); ground.material.dispose(); grid.geometry.dispose(); grid.material.dispose();
     selectionBox.geometry.dispose(); selectionBox.material.dispose(); pivot.geometry.dispose(); pivot.material.dispose(); renderer.dispose();

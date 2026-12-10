@@ -4,6 +4,14 @@ A browser-local Three.js viewer for separate apartment GLBs. Import a batch of f
 
 The default scene is Small House Version 3. Its 117 objects share replacement Three.js standard materials through the GLB material table. The house build reuses Forest Drift’s procedural generators for tiled colour and normal maps. To rebuild after editing the finishes, install Forest Drift’s npm dependencies and run `node tools/build-house.mjs "/path/to/Small House Version 3"` from this directory with Node 22.
 
+### Replace the default house after a Blender edit
+
+Export the updated objects with the Batch GLB settings below into a fresh folder, one GLB per object. A fresh folder keeps deleted objects out of the next build. Keep Blender material names such as `Xander Tan Carpet Fabric` to reuse the same finishes. Add any newly named materials to the `finishes` table in `tools/build-house.mjs`.
+
+From this directory, run `node tools/build-house.mjs "/path/to/new-export-folder"`. The builder replaces `small-house.glb` with the updated layout and procedural materials. Reload the tour locally to check it, then commit and push the rebuilt GLB and any changed finish definitions to publish.
+
+For a session-only preview, **Import models** accepts a regular combined GLB with its embedded materials. Import the rebuilt `small-house.glb` to preview the procedural finishes and individually editable objects.
+
 ## Run
 
 From the website repository root:
@@ -34,7 +42,7 @@ Ordinary GLBs retain their existing transforms. Files centered with add-on 1.0/1
 - **Move / Scale / Rotate:** select an object to show its handles immediately. Move uses arrows and plane squares; Scale uses axis boxes and a white center box for uniform scaling (drag up/right to enlarge, down/left to shrink); Rotate uses rings around the object's pivot. Switch modes with **G / S / R** outside text fields and Walk mode. Numeric fields follow the selected mode: Y-up position, scale multipliers, or rotation in degrees. Scale stays positive, with a minimum of 0.01. **Restore** resets one object; **Restore layout** resets all loaded transforms and visibility.
 - **Walk:** desktop mouse/keyboard, WASD or arrow keys, Shift for speed, Esc to leave. If mouse capture is blocked, drag to look instead. Basic forward collision detection; no gravity, stairs, or avatar physics. Assumes one exported unit is one metre.
 - **Undo / Redo:** press **Z** to undo and **Shift+Z** to redo, or use the inspector buttons. Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, and Ctrl/Cmd+Y also work. History covers the last 100 drawing, move, scale, rotation, visibility, and Restore actions across objects; an entire drag is one step. A new edit clears redo. Shortcuts leave text fields and Walk mode alone. Removing an object discards its history; Clear, demo reload, and page refresh clear all history. Importing/removing models and camera navigation are not undoable.
-- **Display:** brightness, grid, shadows, help, and demo reload.
+- **Settings** includes a 10°–150° vertical field of view, camera reset, ground and grid visibility, brightness, sun and ambient lighting, environment intensity, background colour, and HDR/PNG/JPEG environment images. SSAO and GTAO start enabled. Under Rendering effects, you can toggle either effect and enable screen-space reflections. Under Point lights, add a light and edit its colour, intensity and position. These view settings apply to the current session.
 - **New scene / Build:** start an empty plan or draw in the current scene. Choose Walls or Floors and open **Dimensions & snapping** to set the grid, thickness and height in metres. See the drawing guide below.
 - **Furniture:** open the visual catalogue from the bottom of the view. Search or filter its 13 pieces, then click a card to add a separate copy with Move handles ready. Furniture additions and edits support Undo/Redo and GLB saving.
 - **Save scene:** choose a filename and download the current layout as one `.glb`. Objects retain their names, hierarchy, pivots, positions, rotations, scales, materials, and embedded image textures. Include hidden objects is on by default; turn it off to export visible objects only. No viewer cameras, lighting, ground, selection outlines, or handles are added to the file.

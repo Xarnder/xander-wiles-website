@@ -1088,3 +1088,18 @@ progress {
   .furniture-meta,.furniture-note { padding-left:10px; padding-right:10px }
   .furniture-add { padding:9px 10px; font-size:.8125rem }
 }
+
+.display-panel {
+  width:min(300px, calc(100% - 34px));
+  max-height:calc(100% - 85px);
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  gap:10px;
+}
+.display-panel details {border-top:1px solid #d5dfe8;padding-top:9px}
+.display-panel summary {cursor:pointer;font-size:.86rem;font-weight:600}
+.settings-fields {display:grid;gap:10px;min-width:0;padding-top:10px}
+.settings-fields input,.settings-fields select {min-width:0;max-width:100%}
+.settings-fields output {font-variant-numeric:tabular-nums}
+.light-position {display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.light-position label {flex-direction:column}
