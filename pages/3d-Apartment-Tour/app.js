@@ -22,7 +22,7 @@ const transformModes = {
   scale: { property: 'scale', label: 'Scale · 1 = original size', step: '0.01', help: 'Drag a colored box to scale one axis. Drag the white center up or right to scale evenly.' },
   rotate: { property: 'rotation', label: 'Rotation · degrees', step: '1', help: 'Drag a colored ring to rotate around that axis at the object’s own pivot.' },
 };
-const state = { assets: [], selected: null, isDemo: true, busy: false, exporting: false, generation: 0, transform: 'translate', editing: false, walk: false, dragLook: false };
+const state = { assets: [], selected: null, isDemo: true, busy: false, exporting: false, generation: 0, transform: 'translate', editing: false, fullscreen: false, walk: false, dragLook: false };
 let renderer, scene, camera, orbit, transform, walk, bounds, shadow, grid, ground, selectionBox, pivot;
 let resizeObserver, frameRequest, toastTimer, lastTime = 0;
 let uniformScaleDrag = null;
@@ -260,7 +260,7 @@ function updateSceneUI() {
   $('clear-scene').disabled = !state.assets.length;
   $('fit-scene').disabled = !state.assets.length && !drawing?.active;
   $('top-view').disabled = !state.assets.length && !drawing?.active;
-  $('walk-mode').disabled = !state.assets.length;
+  $('walk-mode').disabled = $('enter-fullscreen').disabled = !state.assets.length;
 }
 
 function renderList() {
@@ -312,7 +312,7 @@ function renderList() {
 }
 
 function selectAsset(asset) {
-  if (asset && !state.editing) return;
+  if (asset && (!state.editing || state.fullscreen)) return;
   if (asset && drawing?.active) {
     if (drawing.hasDraft) return notify('Create or cancel the outline before selecting an object.');
     drawing.setMode(null);
@@ -334,12 +334,13 @@ function updateSelection() {
   uniformScaleDrag = null;
   transform?.detach();
   const asset = state.selected;
-  $('inspector').hidden = !asset || state.walk || drawing?.active;
-  selectionBox.visible = pivot.visible = Boolean(asset?.root.visible) && !state.walk && !drawing?.active;
-  if (!asset) return;
+  const available = !state.fullscreen && !state.walk && !drawing?.active;
+  $('inspector').hidden = !asset || !available;
+  selectionBox.visible = pivot.visible = Boolean(asset?.root.visible) && available;
+  if (!asset || !available) return;
   selectionBox.setFromObject(asset.root);
   syncTransformFields();
-  if (asset.root.visible && !state.walk && !drawing?.active) {
+  if (asset.root.visible) {
     transform.setMode(state.transform);
     transform.attach(asset.root);
   }
@@ -481,7 +482,7 @@ function setBusy(value, label = 'Loading models') {
 }
 
 async function importFiles(input) {
-  if (!state.editing || state.busy || state.exporting) return;
+  if (!state.editing || state.fullscreen || state.busy || state.exporting) return;
   const files = [...input].filter(file => /\.glb$/i.test(file.name));
   if (!files.length) return notify('Choose one or more .glb files. Textures should be embedded in each GLB.', true);
   drawing.setMode(null);
@@ -735,7 +736,43 @@ function stepWalk(delta) {
   raycaster.far = Infinity;
 }
 
+function showFullscreen(active) {
+  state.fullscreen = active;
+  $('tour-app').classList.toggle('is-fullscreen', active);
+  $('exit-fullscreen').hidden = !active;
+  updateSelection();
+  $(active ? 'exit-fullscreen' : 'enter-fullscreen').focus({ preventScroll: true });
+}
+
+async function enterFullscreen() {
+  if (state.fullscreen || transform.dragging) return;
+  if (drawing.hasDraft) return notify('Create or cancel the outline before entering fullscreen.');
+  drawing.setMode(null);
+  if (state.walk) leaveWalk();
+  showFullscreen(true);
+  if (document.fullscreenEnabled) {
+    try {
+      await $('viewport').requestFullscreen();
+    } catch {
+      // Keep the viewport-filling layout when native fullscreen is unavailable.
+    }
+  }
+}
+
+async function exitFullscreen() {
+  if (document.fullscreenElement === $('viewport')) {
+    await document.exitFullscreen();
+  } else {
+    showFullscreen(false);
+  }
+}
+
 function bindUI() {
+  $('enter-fullscreen').addEventListener('click', enterFullscreen);
+  $('exit-fullscreen').addEventListener('click', exitFullscreen);
+  document.addEventListener('fullscreenchange', () => {
+    if (state.fullscreen && document.fullscreenElement !== $('viewport')) showFullscreen(false);
+  });
   $('edit-mode').addEventListener('click', toggleEditMode);
   $('furniture-button').addEventListener('click', openCatalogue);
   const openDrawing = () => {
@@ -825,6 +862,10 @@ function bindUI() {
   $('orbit-mode').addEventListener('click', leaveWalk);
   document.addEventListener('pointerlockerror', enableDragLook);
   document.addEventListener('keydown', event => {
+    if (state.fullscreen) {
+      if (event.key === 'Escape' && !document.fullscreenElement) exitFullscreen();
+      return;
+    }
     if (/INPUT|TEXTAREA|SELECT/.test(event.target.tagName) || event.target.isContentEditable || document.querySelector('dialog[open]')) return;
     if (drawing.handleKey(event)) return;
     if (state.editing && !state.walk && !event.altKey && (event.code === 'KeyZ' ||
@@ -853,10 +894,10 @@ function bindUI() {
   window.addEventListener('dragenter', event => {
     if (!event.dataTransfer?.types.includes('Files')) return;
     event.preventDefault();
-    if (!state.editing) return;
+    if (!state.editing || state.fullscreen) return;
     dragDepth++; $('drop-overlay').hidden = false;
   });
-  window.addEventListener('dragover', event => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = state.editing ? 'copy' : 'none'; } });
+  window.addEventListener('dragover', event => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = state.editing && !state.fullscreen ? 'copy' : 'none'; } });
   window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('drop-overlay').hidden = true; });
   window.addEventListener('drop', event => { event.preventDefault(); dragDepth = 0; $('drop-overlay').hidden = true; importFiles(event.dataTransfer.files); });
   let start = null;
@@ -884,13 +925,13 @@ function bindUI() {
   renderer.domElement.addEventListener('pointerdown', event => {
     // TransformControls handles pointerdown first. Remember its claim because
     // it clears its axis on pointerup, before our object-selection handler runs.
-    start = state.editing && event.button === 0 ? [event.clientX, event.clientY, transform.dragging] : null;
+    start = state.editing && !state.fullscreen && event.button === 0 ? [event.clientX, event.clientY, transform.dragging] : null;
     uniformScaleDrag = state.transform === 'scale' && transform.dragging && transform.axis === 'XYZ' ?
       { x: event.clientX, y: event.clientY, scale: state.selected.root.scale.clone() } : null;
   });
   renderer.domElement.addEventListener('pointerup', event => {
     uniformScaleDrag = null;
-    if (!state.editing || !start || start[2] || state.walk || drawing.active || transform.dragging) { start = null; return; }
+    if (!state.editing || state.fullscreen || !start || start[2] || state.walk || drawing.active || transform.dragging) { start = null; return; }
     const moved = Math.hypot(event.clientX - start[0], event.clientY - start[1]);
     start = null;
     if (moved > 5) return;
