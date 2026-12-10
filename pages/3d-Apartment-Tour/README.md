@@ -2,6 +2,8 @@
 
 A browser-local Three.js viewer for separate apartment GLBs. Import a batch of files or choose a folder; each model keeps its own pivot and saved scene placement. Save the edited scene as one GLB to reopen here or import into Blender. Unsaved edits and imported files stay in memory and are cleared when the page reloads.
 
+The default scene is Small House Version 3. Its 117 objects share replacement Three.js standard materials through the GLB material table. The house build reuses Forest Drift’s procedural generators for tiled colour and normal maps. To rebuild after editing the finishes, install Forest Drift’s npm dependencies and run `node tools/build-house.mjs "/path/to/Small House Version 3"` from this directory with Node 22.
+
 ## Run
 
 From the website repository root:

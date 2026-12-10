@@ -29,7 +29,7 @@
 
     <div class="workspace">
       <aside id="sidebar" class="sidebar" aria-label="Scene objects">
-        <div class="sidebar-heading"><div><span class="eyebrow">YOUR SCENE</span><h2 id="scene-title">Demo apartment</h2></div><span id="asset-count" class="count">0</span><button id="sidebar-close" class="icon-button mobile-only" type="button" aria-label="Close objects">×</button></div>
+        <div class="sidebar-heading"><div><span class="eyebrow">YOUR SCENE</span><h2 id="scene-title">Small House Version 3</h2></div><span id="asset-count" class="count">0</span><button id="sidebar-close" class="icon-button mobile-only" type="button" aria-label="Close objects">×</button></div>
         <p id="scene-description" class="sidebar-description">A space to explore. Bring your own next.</p>
         <div class="import-zone" id="import-zone">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M4 15v5h16v-5"/></svg>
@@ -49,7 +49,7 @@
         <div id="canvas-container" tabindex="0" aria-label="3D view. Drag to orbit, scroll to zoom, click an object to select it."></div>
         <div class="viewport-top">
           <button id="sidebar-toggle" aria-controls="sidebar" class="button canvas-button mobile-only" type="button" aria-expanded="false">Objects</button>
-          <span id="scene-badge" class="scene-badge">DEMO APARTMENT</span>
+          <span id="scene-badge" class="scene-badge">SMALL HOUSE VERSION 3</span>
           <div class="view-tools"><button id="build-button" class="button canvas-button" type="button" disabled aria-expanded="false" aria-controls="build-panel">Build</button><button id="fit-scene" class="button canvas-button" type="button" title="Fit the entire scene">Fit scene</button><button id="top-view" class="button canvas-button" type="button">Top view</button><button id="settings-button" class="button canvas-button" type="button" aria-expanded="false">Display</button></div>
         </div>
         <section id="build-panel" class="build-panel panel" aria-label="Wall and floor drawing" hidden>
@@ -80,9 +80,9 @@
           <label class="check-row"><input id="show-shadows" type="checkbox" checked> Soft shadows</label>
           <label for="exposure">Brightness <output id="exposure-value">1.1</output></label><input id="exposure" type="range" min="0.4" max="2" step="0.1" value="1.1">
           <button id="display-help" class="button subtle" type="button">Export and import help</button>
-          <button id="load-demo" class="button subtle" type="button">Load demo apartment</button>
+          <button id="load-demo" class="button subtle" type="button">Load Small House Version 3</button>
         </div>
-        <div id="empty-state" class="empty-state" hidden><div class="empty-mark" aria-hidden="true">◇</div><h2>Your apartment starts here</h2><p>Draw walls and floors, or bring in your GLBs.<br>Their saved layout comes with them.</p><button id="empty-build" class="button primary" type="button">Draw walls &amp; floors</button><button id="empty-import" class="button subtle" type="button">Import models</button><button id="empty-demo" class="button quiet" type="button">Explore the demo</button></div>
+        <div id="empty-state" class="empty-state" hidden><div class="empty-mark" aria-hidden="true">◇</div><h2>Your apartment starts here</h2><p>Draw walls and floors, or bring in your GLBs.<br>Their saved layout comes with them.</p><button id="empty-build" class="button primary" type="button">Draw walls &amp; floors</button><button id="empty-import" class="button subtle" type="button">Import models</button><button id="empty-demo" class="button quiet" type="button">Explore Small House Version 3</button></div>
         <div id="loading-state" class="loading-state"><span class="spinner"></span><p>Opening the apartment…</p></div>
         <div id="drop-overlay" class="drop-overlay" hidden><span>＋</span><h2>Bring your space in</h2><p>Drop your GLB files to assemble the scene</p></div>
         <div id="webgl-error" class="empty-state" hidden><h2>3D rendering is unavailable</h2><p id="webgl-error-text">Enable hardware acceleration or try another browser.</p></div>

@@ -249,8 +249,8 @@ function updateSceneUI() {
   updateHistoryUI();
   $('save-scene').disabled = !state.assets.length || state.busy || state.exporting;
   $('asset-count').textContent = state.assets.length;
-  $('scene-title').textContent = state.isDemo ? 'Demo apartment' : 'My apartment';
-  $('scene-badge').textContent = state.isDemo ? 'DEMO APARTMENT' : `${state.assets.length} OBJECT${state.assets.length === 1 ? '' : 'S'} · YOUR APARTMENT`;
+  $('scene-title').textContent = state.isDemo ? 'Small House Version 3' : 'My apartment';
+  $('scene-badge').textContent = state.isDemo ? 'SMALL HOUSE VERSION 3' : `${state.assets.length} OBJECT${state.assets.length === 1 ? '' : 'S'} · YOUR APARTMENT`;
   $('scene-description').textContent = state.isDemo ? 'A space to explore. Bring your own next.' : 'Separate models. One complete space.';
   $('empty-state').hidden = state.assets.length > 0 || state.busy || drawing?.active;
   $('new-scene').disabled = $('build-button').disabled = state.busy || state.exporting || Boolean(transform?.dragging);
@@ -523,26 +523,22 @@ async function importFiles(input) {
 async function loadDemo() {
   if (state.busy || state.exporting) return;
   const generation = ++state.generation;
-  setBusy(true, 'Opening the demo apartment');
+  setBusy(true, 'Opening Small House Version 3');
   $('loading-state').hidden = false;
   $('display-panel').hidden = true;
   $('settings-button').setAttribute('aria-expanded', 'false');
   const errors = [];
   try {
-    const response = await fetch(new URL('demo/manifest.json', import.meta.url));
-    if (!response.ok) throw new Error('The demo apartment is unavailable. You can still import your own GLBs.');
-    const manifest = await response.json();
-    clearScene(false);
-    state.isDemo = true;
-    for (let i = 0; i < manifest.models.length && generation === state.generation; i++) {
-      const model = manifest.models[i];
-      try {
-        const gltf = await loader.loadAsync(new URL(`demo/${encodeURIComponent(model.file)}`, import.meta.url).href);
-        if (generation !== state.generation) { disposeResources(collectResources(gltf.scene)); break; }
-        addGLTF(gltf, model.file, `demo:${model.file}`, true, model.name);
-      } catch (error) { errors.push(`${model.name}: ${error.message}`); }
-      $('load-progress').value = (i + 1) / manifest.models.length;
+    const file = 'small-house.glb';
+    $('load-progress').removeAttribute('value');
+    const gltf = await loader.loadAsync(new URL(file, import.meta.url).href);
+    if (generation !== state.generation) {
+      disposeResources(collectResources(gltf.scene));
+      return;
     }
+    clearScene(false);
+    addGLTF(gltf, file, 'default:small-house', true);
+    $('load-progress').value = 1;
   } catch (error) { errors.push(error.message); }
   finally {
     setBusy(false);
@@ -550,7 +546,11 @@ async function loadDemo() {
     renderList();
     updateSceneBounds();
     updateSceneUI();
-    frameBounds(bounds);
+    const houseBounds = new THREE.Box3();
+    for (const asset of state.assets) {
+      if (!asset.metadata?.exteriorGround) houseBounds.expandByObject(asset.root);
+    }
+    frameBounds(houseBounds);
     $('import-errors').hidden = !errors.length;
     $('import-errors').textContent = errors.join('\n');
     if (errors.length) notify(errors[0], true, 9000);
