@@ -302,10 +302,20 @@ test('Watchlist pages large tiers independently for movies and TV', async () => 
         const pager = list.parentElement.querySelector('.tier-pagination');
         assert.equal(list.querySelectorAll('.media-card').length, 30);
         assert.equal($('list-first').parentElement.querySelector('.tier-pagination').hidden, true);
-        pager.querySelector('[aria-label="Next page"]').click();
+        const firstTierCard = $('list-first').querySelector('.media-card');
+        const scrolls = [];
+        let tierTop = -240;
+        list.parentElement.getBoundingClientRect = () => ({ top: tierTop });
+        w.scrollBy = ({ top }) => { scrolls.push(top); tierTop -= top; };
+        const next = pager.querySelector('[aria-label="Next page"]');
+        next.focus();
+        next.click();
         await settle();
         assert.ok(list.querySelector('[data-id="movie-extra-30"]'));
         assert.equal(pager.querySelector('[role="status"]').textContent, '2 / 2');
+        assert.deepEqual(scrolls, [-240]);
+        assert.equal(w.document.activeElement, next);
+        assert.equal($('list-first').querySelector('.media-card'), firstTierCard);
 
         $('media-type-switch').querySelector('[data-type="tv"]').click();
         for (let i = 0; i < 30 && !list.querySelector('[data-id="tv-extra-0"]'); i++) await settle();

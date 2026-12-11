@@ -10,7 +10,7 @@ import { mountCompactMobile } from './compact-mobile.mjs';
 import { POSTER_PLACEHOLDER, setPosterImage } from './poster-images.mjs';
 import { getMediaMetadata } from './media-metadata.mjs';
 import { appendReleaseBadge, releaseFields } from './release-status.mjs';
-import { createTierPager, lastTierPage, TIER_PAGE_SIZE } from './tier-pagination.mjs';
+import { createTierPager, keepTierInView, lastTierPage, TIER_PAGE_SIZE } from './tier-pagination.mjs';
 import { mountCsvImport } from './csv-import.mjs';
 
 
@@ -1810,7 +1810,9 @@ function loadData() {
 
 let currentRenderId = null;
 
-function renderAllCards() {
+function renderAllCards(pagedTier) {
+    // If a data or filter render is already pending, finish updating the whole board.
+    const onlyTierId = currentRenderId === null ? pagedTier?.dataset.tier : undefined;
     if (currentRenderId !== null) {
         cancelAnimationFrame(currentRenderId);
         currentRenderId = null;
@@ -1874,7 +1876,10 @@ function renderAllCards() {
     }
 
     const pageEntries = [];
+    const fragments = new Map();
     for (const [tierId, entries] of watchesByTier) {
+        if (onlyTierId !== undefined && tierId !== onlyTierId) continue;
+        fragments.set(tierId, document.createDocumentFragment());
         const key = `${typeFilter}:${tierId}`;
         const lastPage = lastTierPage(entries.length);
         const page = Math.max(0, Math.min(tierPages.get(key) ?? 0, lastPage));
@@ -1888,15 +1893,12 @@ function renderAllCards() {
     let index = 0;
     const CHUNK_SIZE = 50;
 
-    const fragments = {};
-    userTiers.forEach(tier => fragments[tier.id] = document.createDocumentFragment());
-
     function renderChunk() {
         const end = Math.min(index + CHUNK_SIZE, pageEntries.length);
         for (; index < end; index++) {
             const { tierId, watch } = pageEntries[index];
             const card = renderCard(watch.id, watch, false);
-            if (card) fragments[tierId].appendChild(card);
+            if (card) fragments.get(tierId).appendChild(card);
         }
 
         if (index < pageEntries.length) {
@@ -1904,14 +1906,13 @@ function renderAllCards() {
         } else {
             currentRenderId = null;
 
-            // Clear all tier lists right before appending to prevent screen flashing
-            document.querySelectorAll('.tier-list').forEach(l => l.innerHTML = "");
-
-            // Append fragments to DOM
-            userTiers.forEach(tier => {
-                const list = document.getElementById(`list-${tier.id}`);
-                if (list && fragments[tier.id]) list.appendChild(fragments[tier.id]);
-            });
+            const replaceLists = () => {
+                for (const [tierId, fragment] of fragments) {
+                    document.getElementById(`list-${tierId}`)?.replaceChildren(fragment);
+                }
+            };
+            if (pagedTier) keepTierInView(pagedTier, replaceLists);
+            else replaceLists();
 
             // Update genre pills to match selection state
             renderFilterGenres();
@@ -1997,7 +1998,7 @@ function renderTiers() {
         const pager = createTierPager(tier.name, (direction) => {
             const key = `${typeFilter}:${tier.id}`;
             tierPages.set(key, (tierPages.get(key) ?? 0) + direction);
-            renderAllCards();
+            renderAllCards(tierDiv);
         });
         pager.update(0, 0);
         const showAll = document.createElement('button');

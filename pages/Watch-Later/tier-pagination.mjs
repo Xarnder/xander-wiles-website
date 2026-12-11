@@ -38,3 +38,13 @@ export function createTierPager(tierName, changePage) {
         },
     };
 }
+
+// A sticky mobile header can be visible even when the start of its tier is above
+// the viewport. Reveal the start of the new page in that case.
+export function keepTierInView(tier, update) {
+    const top = Math.max(0, tier.getBoundingClientRect().top);
+    update();
+    if (!tier.isConnected) return;
+    const delta = tier.getBoundingClientRect().top - top;
+    if (Math.abs(delta) >= 1) window.scrollBy({ top: delta, behavior: 'instant' });
+}

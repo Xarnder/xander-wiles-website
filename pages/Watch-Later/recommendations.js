@@ -40,7 +40,7 @@ import { setPosterImage } from './poster-images.mjs';
 import { getMediaMetadata } from './media-metadata.mjs';
 import { mountCsvImport } from './csv-import.mjs';
 import { appendReleaseBadge } from './release-status.mjs';
-import { createTierPager, lastTierPage, TIER_PAGE_SIZE } from './tier-pagination.mjs';
+import { createTierPager, keepTierInView, lastTierPage, TIER_PAGE_SIZE } from './tier-pagination.mjs';
 mountMediaEditor();
 
 const app = initializeApp(firebaseConfig);
@@ -215,7 +215,7 @@ function render() {
         const pager = createTierPager(tier.name, (direction) => {
             page += direction;
             tierPages.set(pageKey, page);
-            renderPage();
+            keepTierInView(row, renderPage);
         });
         label.append(pager.element);
         renderPage();
