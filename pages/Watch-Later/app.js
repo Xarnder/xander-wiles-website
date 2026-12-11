@@ -1923,16 +1923,14 @@ function renderAllCards() {
                 const totalInTier = watchesOfType.filter(w => (watchesByTier.has(w.tier) ? w.tier : firstTier) === tier.id).length;
                 const filteredInTier = watchesByTier.get(tier.id).length;
 
-                const tierDiv = document.querySelector(`.tier[data-tier="${tier.id}"]`);
-                if (tierDiv) {
-                    const label = tierDiv.querySelector('.tier-label');
-                    if (label) {
-                        // Keep the tier name but add the count
-                        const countText = isFiltered ? `${filteredInTier}/${totalInTier}` : `${totalInTier}`;
-                        label.querySelector('.tier-count').textContent = `(${countText})`;
-                        const page = tierPages.get(`${typeFilter}:${tier.id}`);
-                        tierPagers.get(tier.id).update(page, lastTierPage(filteredInTier));
-                    }
+                const { count, pager, showAll } = tierPagers.get(tier.id);
+                const countText = filteredInTier < totalInTier ? `${filteredInTier} of ${totalInTier}` : totalInTier;
+                count.textContent = `(${countText})`;
+                const page = tierPages.get(`${typeFilter}:${tier.id}`);
+                pager.update(page, lastTierPage(filteredInTier));
+                showAll.hidden = totalInTier <= TIER_PAGE_SIZE || filteredInTier > TIER_PAGE_SIZE;
+                if (!pager.element.hidden && document.activeElement === showAll) {
+                    pager.element.querySelector('[aria-label="Next page"]').focus();
                 }
             });
 
@@ -2002,8 +2000,17 @@ function renderTiers() {
             renderAllCards();
         });
         pager.update(0, 0);
-        tierPagers.set(tier.id, pager);
-        tierDiv.querySelector('.tier-label').append(pager.element);
+        const showAll = document.createElement('button');
+        showAll.type = 'button';
+        showAll.className = 'tier-show-all';
+        showAll.textContent = 'Show all';
+        showAll.setAttribute('aria-label', `Clear Watchlist filters and show all ${tier.name} titles`);
+        showAll.hidden = true;
+        showAll.addEventListener('click', resetFilters);
+
+        const label = tierDiv.querySelector('.tier-label');
+        label.append(pager.element, showAll);
+        tierPagers.set(tier.id, { count: label.querySelector('.tier-count'), pager, showAll });
         tierContainer.appendChild(tierDiv);
 
         // Init Sortable for this new list
@@ -2018,7 +2025,7 @@ function initTierSortable() {
 
     tierSortable = new Sortable(tierContainer, {
         animation: 150,
-        filter: '.tier-pagination',
+        filter: '.tier-pagination, .tier-show-all',
         preventOnFilter: false,
         handle: '.tier-label', // Allow dragging by the label
         disabled: appMode !== 'reorder-tiers',
@@ -2337,6 +2344,19 @@ window.markAsWatched = async (id) => {
     }
 };
 
+function resetFilters() {
+    watchStatusFilter = 'all';
+    watchedFilter = 'all';
+    searchQuery = '';
+    peopleFilters.clear();
+    genreFilters.clear();
+    searchInput.value = '';
+    statusFilterPills.forEach(pill => pill.classList.toggle('active', pill.dataset.status === 'all'));
+    watchedFilterPills.forEach(pill => pill.classList.toggle('active', pill.dataset.watched === 'all'));
+    renderFilterPeople();
+    renderAllCards();
+}
+
 const sharedPrivateEditor = createPrivateEditor({
     getUser: () => currentUser, getItems: () => cachedWatches,
     getTiers: () => userTiers, getPeople: () => userPeople,
@@ -2357,13 +2377,7 @@ compactControls = mountCompactMobile({
         inputSection.classList.remove('collapsed');
         typeToggle.value = typeFilter;
     },
-    resetFilters: () => {
-        watchStatusFilter = 'all'; watchedFilter = 'all'; searchQuery = '';
-        peopleFilters.clear(); genreFilters.clear(); searchInput.value = '';
-        statusFilterPills.forEach(pill => pill.classList.toggle('active', pill.dataset.status === 'all'));
-        watchedFilterPills.forEach(pill => pill.classList.toggle('active', pill.dataset.watched === 'all'));
-        renderFilterPeople(); renderAllCards();
-    },
+    resetFilters,
 });
 
 window.openEditModal = function(id, data) {

@@ -44,6 +44,12 @@ if (new URLSearchParams(window.location.search).has('posterFailures')) {
     Object.assign(records.publicRecommendations.find(item => item.type === 'tv'), { imageUrl: '', trailerUrl: '' });
 }
 if (new URLSearchParams(window.location.search).has('manyTitles')) {
+    for (let rank = 0; rank < 28; rank++) {
+        records.watches.push({
+            ...records.watches[0], tier: 'first', id: `first-extra-${rank}`,
+            movieTitle: `First tier title ${rank + 1}`, rank: rank + 100, watched: rank >= 24,
+        });
+    }
     for (const type of ['movie', 'tv']) {
         for (let rank = 0; rank < 31; rank++) {
             records.watches.push({

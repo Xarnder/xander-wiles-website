@@ -252,13 +252,36 @@ body {
     outline-offset: -2px;
 }
 
+.tier-label > .tier-show-all {
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 0 6px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: 600 .75rem/1.2 Outfit, sans-serif;
+    white-space: nowrap;
+    text-decoration: underline;
+    text-underline-offset: .2em;
+    cursor: pointer;
+}
+
+.tier-label > .tier-show-all[hidden] {
+    display: none;
+}
+
 @media (max-width: 768px) {
-    .tier-label > .tier-pagination {
+    .tier-label > :is(.tier-pagination, .tier-show-all) {
         margin-inline-start: auto;
     }
 
-    .tier-label:has(> .tier-pagination:not([hidden]))::after {
+    .tier-label:has(> :is(.tier-pagination, .tier-show-all):not([hidden]))::after {
         display: none;
+    }
+
+    .app-container .tier-label,
+    .discover-watch .tier-label {
+        flex-wrap: wrap;
     }
 }
 

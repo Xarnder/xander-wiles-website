@@ -40,6 +40,9 @@ async function setup({ linkFirst, posterFailures = false, manyTitles = false } =
     await load('https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js');
     await load('release-status.mjs');
     const app = await load('app.js'); await app.evaluate(); await settle();
+    if (manyTitles) {
+        for (let i = 0; i < 30 && !$('list-first')?.querySelector('.media-card'); i++) await settle();
+    }
     return { w, $, sortables, opened, writes: modules.get(new URL('private-fixture.mjs', import.meta.url).href).namespace.writes, close: () => w.close() };
 }
 
@@ -305,7 +308,7 @@ test('Watchlist pages large tiers independently for movies and TV', async () => 
         assert.equal(pager.querySelector('[role="status"]').textContent, '2 / 2');
 
         $('media-type-switch').querySelector('[data-type="tv"]').click();
-        await settle();
+        for (let i = 0; i < 30 && !list.querySelector('[data-id="tv-extra-0"]'); i++) await settle();
         assert.equal(list.querySelectorAll('.media-card').length, 30);
         pager.querySelector('[aria-label="Next page"]').click();
         await settle();
@@ -345,5 +348,37 @@ test('Watchlist saves an unreleased title without a date and clears the tag when
         for (let i = 0; i < 30 && w.document.querySelector('.release-badge'); i++) await settle();
         assert.equal(writes[1].payload.notReleased, false);
         assert.equal(w.document.querySelector('.release-badge'), null);
+    } finally { app.close(); }
+});
+
+test('a top tier with 35 titles offers access to all pages when filters show only 30', async () => {
+    const app = await setup({ manyTitles: true });
+    try {
+        const { $, w, writes } = app;
+        const list = $('list-first');
+        const tier = list.parentElement;
+        const pager = tier.querySelector('.tier-pagination');
+        const next = pager.querySelector('[aria-label="Next page"]');
+        const showAll = tier.querySelector('.tier-show-all');
+
+        assert.equal(list.querySelectorAll('.media-card').length, 30);
+        assert.equal(tier.querySelector('.tier-count').textContent, '(30 of 35)');
+        assert.equal(pager.hidden, true);
+        assert.equal(showAll.hidden, false);
+        assert.equal($('list-second').parentElement.querySelector('.tier-pagination').hidden, false);
+
+        showAll.focus();
+        showAll.click();
+        for (let i = 0; i < 30 && pager.hidden; i++) await settle();
+        assert.equal(tier.querySelector('.tier-count').textContent, '(35)');
+        assert.equal(showAll.hidden, true);
+        assert.equal(pager.hidden, false);
+        assert.equal(w.document.activeElement, next);
+        next.click();
+        await settle();
+        assert.equal(pager.querySelector('[role="status"]').textContent, '2 / 2');
+        assert.equal(list.querySelectorAll('.media-card').length, 5);
+        assert.ok(list.querySelector('[data-id="first-extra-27"]'));
+        assert.equal(writes.length, 0);
     } finally { app.close(); }
 });
