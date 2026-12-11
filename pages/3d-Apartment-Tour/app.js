@@ -24,6 +24,7 @@ const transformModes = {
 };
 const state = { assets: [], selected: null, isDemo: true, busy: false, exporting: false, generation: 0, transform: 'translate', editing: false, fullscreen: false, walk: false, dragLook: false };
 let renderer, scene, camera, orbit, transform, walk, bounds, shadow, grid, ground, selectionBox, pivot;
+let gardenCamera = false;
 let resizeObserver, frameRequest, toastTimer, lastTime = 0;
 let uniformScaleDrag = null;
 let graphics;
@@ -37,6 +38,8 @@ const pointer = new THREE.Vector2();
 const keys = new Set();
 const assetGroup = new THREE.Group();
 assetGroup.name = 'Apartment assets';
+const gardenCenter = new THREE.Vector3(1, 1.8, 2.5);
+const gardenWalkRadius = 11;
 const eveningLights = [
   { position: [-0.1, 2.12, 1.6], power: 22, range: 5.3, color: 0xffd4a2 },
   { position: [1.02, 0.36, 5.48], power: 4, range: 3.0, color: 0xffca80 },
@@ -410,6 +413,16 @@ function updateSceneBounds() {
   ground.visible = valid && !hasTerrain && $('show-floor').checked;
   grid.visible = valid && $('show-grid').checked && !drawing?.active;
   const landscaped = state.assets.some(asset => asset.root.visible && asset.metadata?.garden);
+  gardenCamera = state.assets.some(asset => asset.signature === 'default:garden');
+  orbit.cursor.copy(gardenCenter);
+  orbit.maxTargetRadius = gardenCamera ? 3.5 : Infinity;
+  const fov = $('fov');
+  fov.max = gardenCamera ? 75 : 150;
+  if (camera.fov > Number(fov.max)) {
+    fov.value = fov.max;
+    fov.dispatchEvent(new Event('input'));
+  }
+  $('fit-scene').title = gardenCamera ? 'Fit the house and patio' : 'Fit the entire scene';
   const lighting = graphics?.lighting;
   const lampLevel = landscaped ? lighting?.lamps ?? 0 : 0;
   for (const { light, power } of eveningLights) {
@@ -447,8 +460,28 @@ function updateSceneBounds() {
   camera.far = Math.max(200, span * 30);
   camera.near = Math.min(0.05, span / 1000);
   camera.updateProjectionMatrix();
-  orbit.maxDistance = Math.max(span * 12, drawing?.active ? 200 : 0);
-  orbit.minDistance = drawing?.active ? 0.05 : Math.max(0.05, span / 100);
+  orbit.maxDistance = gardenCamera ? 16 : Math.max(span * 12, drawing?.active ? 200 : 0);
+  orbit.minDistance = drawing?.active ? 0.05 : gardenCamera ? 0.2 : Math.max(0.05, span / 100);
+}
+
+function frameScene(top = false, opening = false) {
+  if (!opening && !gardenCamera) {
+    frameBounds(bounds, top);
+    return;
+  }
+  const house = new THREE.Box3();
+  const terrace = new THREE.Box3();
+  for (const asset of state.assets) {
+    if (!asset.root.visible) continue;
+    const { exteriorGround, garden, gardenFrame } = asset.metadata || {};
+    if (gardenFrame) terrace.expandByObject(asset.root);
+    else if (!garden && !exteriorGround) house.expandByObject(asset.root);
+  }
+  if (house.isEmpty() && !terrace.isEmpty()) house.copy(terrace);
+  // The opening view leaves the lower part of the terrace near the edge.
+  // Fit scene and Top view also include the full patio within the camera limit.
+  if (opening && !terrace.isEmpty()) terrace.max.z = Math.min(terrace.max.z, terrace.min.z + 1.4);
+  frameBounds(house, top, terrace.isEmpty() ? null : terrace);
 }
 
 function frameBounds(box, top = false, terraceBounds = null) {
@@ -488,7 +521,7 @@ function frameBounds(box, top = false, terraceBounds = null) {
       distance = Math.max(distance, corner.dot(direction) + projected / Math.tan(halfFov));
     }
   }
-  distance = Math.max(distance * (terraceBounds ? 1.05 : 1.16), 0.2);
+  distance = THREE.MathUtils.clamp(distance * (terraceBounds ? 1.05 : 1.16), 0.2, orbit.maxDistance);
   const damping = orbit.enableDamping;
   orbit.enableDamping = false;
   orbit.update(); // Clear residual drag motion before positioning the camera.
@@ -602,17 +635,7 @@ async function loadDemo() {
     renderList();
     updateSceneBounds();
     updateSceneUI();
-    const houseBounds = new THREE.Box3();
-    const terraceBounds = new THREE.Box3();
-    for (const asset of state.assets) {
-      const { exteriorGround, garden, gardenFrame } = asset.metadata || {};
-      if (gardenFrame) terraceBounds.expandByObject(asset.root);
-      else if (!garden && !exteriorGround) houseBounds.expandByObject(asset.root);
-    }
-    // Compose around the house and the upper terrace edge. The full patio is
-    // available by zooming out or using Fit scene.
-    if (!terraceBounds.isEmpty()) terraceBounds.max.z = Math.min(terraceBounds.max.z, terraceBounds.min.z + 1.4);
-    frameBounds(houseBounds, false, terraceBounds.isEmpty() ? null : terraceBounds);
+    frameScene(false, true);
     $('import-errors').hidden = !errors.length;
     $('import-errors').textContent = errors.join('\n');
     if (errors.length) notify(errors[0], true, 9000);
@@ -906,6 +929,10 @@ function stepWalk(delta) {
   if (!direction.lengthSq()) return;
   direction.normalize();
   const distance = delta * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 4 : 1.8);
+  if (gardenCamera && Math.hypot(
+    camera.position.x + direction.x * distance - gardenCenter.x,
+    camera.position.z + direction.z * distance - gardenCenter.z,
+  ) > gardenWalkRadius) return;
   raycaster.set(camera.position, direction);
   raycaster.far = distance + 0.25;
   if (!raycaster.intersectObjects(visibleMeshes(), false).length) camera.position.addScaledVector(direction, distance);
@@ -961,7 +988,7 @@ function bindUI() {
     if (state.busy || state.exporting || transform.dragging) return;
     if (drawing.hasDraft) return notify('Create or cancel the outline before leaving drawing mode.');
     drawing.setMode(drawing.active ? null : 'wall');
-    if (drawing.active) frameBounds(bounds, true);
+    if (drawing.active) frameScene(true);
   };
   $('build-button').addEventListener('click', openDrawing);
   $('empty-build').addEventListener('click', openDrawing);
@@ -997,10 +1024,10 @@ function bindUI() {
     recordEdit(state.assets, 'Restore layout', () => {
       for (const asset of state.assets) { restoreTransform(asset.root, asset.original); asset.root.visible = true; }
     });
-    updateSceneBounds(); updateSelection(); renderList(); frameBounds(bounds); notify('Original layout restored.');
+    updateSceneBounds(); updateSelection(); renderList(); frameScene(); notify('Original layout restored.');
   });
-  $('fit-scene').addEventListener('click', () => { updateSceneBounds(); frameBounds(bounds); });
-  $('top-view').addEventListener('click', () => { updateSceneBounds(); frameBounds(bounds, true); });
+  $('fit-scene').addEventListener('click', () => { updateSceneBounds(); frameScene(); });
+  $('top-view').addEventListener('click', () => { updateSceneBounds(); frameScene(true); });
   $('settings-button').addEventListener('click', () => {
     $('display-panel').hidden = !$('display-panel').hidden;
     $('settings-button').setAttribute('aria-expanded', String(!$('display-panel').hidden));
@@ -1227,7 +1254,7 @@ async function init() {
     leaveWalk();
   });
   graphics = setupGraphics({ renderer, scene, camera, orbit, sun: shadow, ambient, notify,
-    resetView: () => frameBounds(bounds), refreshLighting: updateSceneBounds });
+    resetView: frameScene, refreshLighting: updateSceneBounds });
   resizeObserver = new ResizeObserver(() => {
     const { width, height } = container.getBoundingClientRect();
     if (width < 1 || height < 1) return;

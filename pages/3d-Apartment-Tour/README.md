@@ -60,6 +60,7 @@ Ordinary GLBs retain their existing transforms. Files centered with add-on 1.0/1
 
 - **Help (?):** the compact button beside Save scene stays visible on desktop and mobile. It links to the installable add-on ZIP and GitHub, with expandable instructions for installation, Blender export/baking, loading GLBs, and saving/reopening edited scenes.
 - **Orbit:** drag to orbit, scroll/pinch to zoom, right-drag/two-finger drag to pan.
+- In the default landscaped tour, zoom, pan and Walk stay within the furnished garden. **Fit scene** and **Top view** frame the house and patio.
 - **Objects:** select in the list or click a mesh. Search, hide/show, focus, remove, or restore each model.
 - **Move / Scale / Rotate:** select an object to show its handles immediately. Move uses arrows and plane squares; Scale uses axis boxes and a white center box for uniform scaling (drag up/right to enlarge, down/left to shrink); Rotate uses rings around the object's pivot. Switch modes with **G / S / R** outside text fields and Walk mode. Numeric fields follow the selected mode: Y-up position, scale multipliers, or rotation in degrees. Scale stays positive, with a minimum of 0.01. **Restore** resets one object; **Restore layout** resets all loaded transforms and visibility.
 - **Walk:** desktop mouse/keyboard, WASD or arrow keys, Shift for speed, Esc to leave. If mouse capture is blocked, drag to look instead. Basic forward collision detection; no gravity, stairs, or avatar physics. Assumes one exported unit is one metre.
