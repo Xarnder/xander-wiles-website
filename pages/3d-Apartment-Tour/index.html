@@ -45,8 +45,8 @@
     </header>
 
     <div class="workspace">
-      <aside id="sidebar" class="sidebar" aria-label="Scene objects">
-        <div class="sidebar-heading"><div><span class="eyebrow">YOUR SCENE</span><h2 id="scene-title">Small House Version 3</h2></div><span id="asset-count" class="count">0</span><button id="sidebar-close" class="icon-button mobile-only" type="button" aria-label="Close objects">×</button></div>
+      <aside id="sidebar" class="sidebar" aria-label="Scene objects" hidden>
+        <div class="sidebar-heading"><div><span class="eyebrow">YOUR SCENE</span><h2 id="scene-title">Small House Version 3</h2></div><span id="asset-count" class="count">0</span><button id="sidebar-close" class="icon-button" type="button" aria-label="Close objects">×</button></div>
         <p id="scene-description" class="sidebar-description">A space to explore. Bring your own next.</p>
         <div class="import-zone" id="import-zone" data-edit-only hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M4 15v5h16v-5"/></svg>
@@ -64,11 +64,11 @@
 
       <section id="viewport" class="viewport" aria-label="Interactive 3D apartment">
         <div id="canvas-container" tabindex="0" aria-label="3D view. Drag to orbit, scroll to zoom."></div>
-        <button id="exit-fullscreen" class="button canvas-button fullscreen-icon" type="button" aria-label="Exit fullscreen" title="Exit fullscreen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4V4m12 4h-4V4m0 16v-4h4M8 20v-4H4"/></svg></button>
+        <button id="exit-fullscreen" class="button canvas-button view-icon" type="button" aria-label="Exit fullscreen" title="Exit fullscreen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4V4m12 4h-4V4m0 16v-4h4M8 20v-4H4"/></svg></button>
         <div class="viewport-top">
-          <button id="sidebar-toggle" aria-controls="sidebar" class="button canvas-button mobile-only" type="button" aria-expanded="false">Objects</button>
+          <button id="sidebar-toggle" aria-controls="sidebar" class="button canvas-button" type="button" aria-expanded="false">Objects</button>
           <span id="scene-badge" class="scene-badge">SMALL HOUSE VERSION 3</span>
-          <div class="view-tools"><button id="build-button" class="button canvas-button" type="button" disabled aria-expanded="false" aria-controls="build-panel" data-edit-only hidden>Build</button><button id="fit-scene" class="button canvas-button" type="button" title="Fit the entire scene">Fit scene</button><button id="top-view" class="button canvas-button" type="button">Top view</button><button id="settings-button" class="button canvas-button" type="button" aria-controls="display-panel" aria-expanded="false">Settings</button><button id="enter-fullscreen" class="button canvas-button fullscreen-icon" type="button" aria-label="Enter fullscreen" title="Enter fullscreen" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4m0 8v4h-4M4 16v4h4"/></svg></button></div>
+          <div class="view-tools"><button id="build-button" class="button canvas-button" type="button" disabled aria-expanded="false" aria-controls="build-panel" data-edit-only hidden>Build</button><button id="fit-scene" class="button canvas-button" type="button" title="Fit the entire scene">Fit scene</button><button id="top-view" class="button canvas-button" type="button">Top view</button><button id="settings-button" class="button canvas-button" type="button" aria-controls="display-panel" aria-expanded="false">Settings</button><button id="open-screenshot" class="button canvas-button view-icon" type="button" aria-label="Export screenshot" title="Export screenshot" aria-haspopup="dialog" aria-controls="screenshot-dialog" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></button><button id="enter-fullscreen" class="button canvas-button view-icon" type="button" aria-label="Enter fullscreen" title="Enter fullscreen" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4m0 8v4h-4M4 16v4h4"/></svg></button></div>
         </div>
         <section id="build-panel" class="build-panel panel" aria-label="Wall and floor drawing" hidden>
           <div class="build-heading"><h2>Draw your space</h2><button id="draw-pan" class="button subtle mobile-only" type="button" aria-pressed="false">Pan view</button><button id="done-drawing" class="button quiet" type="button">Done drawing</button></div>
@@ -98,9 +98,9 @@
             <div class="settings-fields">
               <label for="fov">
                 Vertical field of view
-                <output id="fov-value" for="fov">42°</output>
+                <output id="fov-value" for="fov">70°</output>
               </label>
-              <input id="fov" type="range" min="10" max="150" step="1" value="42" />
+              <input id="fov" type="range" min="10" max="150" step="1" value="70" />
               <label class="check-row">
                 <input id="show-floor" type="checkbox" checked />
                 Ground plane
@@ -265,6 +265,24 @@
       <p id="export-status" class="export-status" role="status" aria-live="polite" hidden></p>
       <div class="export-actions"><button id="cancel-export" class="button quiet" type="button">Cancel</button><button id="export-confirm" class="button primary" type="button">Save GLB</button></div>
     </dialog>
+    <dialog id="screenshot-dialog" aria-labelledby="screenshot-title">
+      <h2 id="screenshot-title">Export screenshot</h2>
+      <form id="screenshot-form">
+        <div class="screenshot-size">
+          <label for="screenshot-width">Width (px)<input id="screenshot-width" type="number" min="1" required></label>
+          <label for="screenshot-height">Height (px)<input id="screenshot-height" type="number" min="1" required></label>
+        </div>
+        <label for="screenshot-format">Format
+          <select id="screenshot-format">
+            <option value="image/png">PNG</option>
+            <option value="image/jpeg">JPG</option>
+          </select>
+        </label>
+        <p>Changing the aspect ratio crops the edges of the current view.</p>
+        <p id="screenshot-status" class="export-status" role="status" hidden></p>
+        <div class="export-actions"><button id="cancel-screenshot" class="button quiet" type="button">Cancel</button><button id="download-screenshot" class="button primary" type="submit">Download image</button></div>
+      </form>
+    </dialog>
     <dialog id="help-dialog" aria-labelledby="help-title">
       <div class="dialog-heading"><span class="eyebrow">FROM BLENDER TO YOUR BROWSER</span><button id="close-help" class="icon-button" type="button" aria-label="Close help">×</button></div>
       <h2 id="help-title">Blender add-on &amp; viewer help</h2>
@@ -299,7 +317,7 @@
         <summary>3. Load the objects into this viewer</summary>
         <ol>
           <li>Close this help and click <strong>Import models</strong> or <strong>Choose GLB files</strong>.</li>
-          <li>Select all the exported <code>.glb</code> files together. You can also use <strong>Choose a folder</strong>, or drag the files into the scene. On mobile, open <strong>Objects</strong> to see the folder controls.</li>
+          <li>Select all the exported <code>.glb</code> files together. You can also use <strong>Choose a folder</strong>, or drag the files into the scene. Open <strong>Objects</strong> to see the folder controls.</li>
           <li>The models assemble in their saved positions. Click <strong>Fit scene</strong> to see everything, then select an object in the scene or the list.</li>
         </ol>
         <p>The first import replaces the demo. Later imports add to your scene; use <strong>Clear</strong> first when replacing an existing layout.</p>

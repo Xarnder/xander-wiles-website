@@ -356,7 +356,9 @@ progress {
   position:relative;
   flex:1;
   min-width:0;
-  background:linear-gradient(#f2f5f8,#e4eaf0);
+  --viewport-top-color:#f2f5f8;
+  --viewport-bottom-color:#e4eaf0;
+  background:linear-gradient(var(--viewport-top-color),var(--viewport-bottom-color));
   overflow:hidden}
 body:has(.tour-app.is-fullscreen) {
   overflow:hidden}
@@ -427,7 +429,7 @@ body:has(.tour-app.is-fullscreen) {
   padding:8px 11px;
   font-size:.78rem!important;
   backdrop-filter:blur(10px)}
-.fullscreen-icon svg {
+.view-icon svg {
   width:18px;
   height:18px}
 .canvas-button:hover {
@@ -839,6 +841,27 @@ body:has(.tour-app.is-fullscreen) {
   background:var(--paper);
   color:var(--ink);
   font-size:1rem}
+.screenshot-size {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px}
+#screenshot-form label {
+  display:grid;
+  gap:8px;
+  font-size:.875rem;
+  font-weight:550}
+#screenshot-form > label {
+  margin-top:14px}
+#screenshot-form input,
+#screenshot-form select {
+  width:100%;
+  min-width:0;
+  padding:9px 10px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--paper);
+  color:var(--ink);
+  font-size:1rem}
 .tour-app .export-hidden {
   font-size:.875rem}
 .export-actions {
@@ -916,16 +939,12 @@ body:has(.tour-app.is-fullscreen) {
   top:0;
   bottom:0;
   left:0;
-  transform:translateX(-105%);
   width:270px;
   min-width:270px;
-  transition:transform .2s;
   box-shadow:8px 0 35px #273a4e15;
   z-index:7}
 .workspace {
   position:relative}
-.sidebar.open {
-  transform:translateX(0)}
 .mobile-only {
   display:inline-flex}
 .viewport-top {

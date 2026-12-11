@@ -248,7 +248,7 @@ function clearScene(cancelLoading = true) {
 
 function updateSceneUI() {
   updateHistoryUI();
-  $('save-scene').disabled = !state.assets.length || state.busy || state.exporting;
+  $('save-scene').disabled = $('open-screenshot').disabled = !state.assets.length || state.busy || state.exporting;
   $('asset-count').textContent = state.assets.length;
   $('scene-title').textContent = state.isDemo ? 'Small House Version 3' : 'My apartment';
   $('scene-badge').textContent = state.isDemo ? 'SMALL HOUSE VERSION 3' : `${state.assets.length} OBJECT${state.assets.length === 1 ? '' : 'S'} · YOUR APARTMENT`;
@@ -324,7 +324,7 @@ function selectAsset(asset) {
     $('selected-source').textContent = asset.filename;
     $('pivot-description').textContent = asset.metadata?.pivotMode === 'FURNITURE' ? 'Furniture pivot · Y-up coordinates' : asset.metadata?.pivotMode === 'DRAWN' ? 'Drawn object pivot · Y-up coordinates' : asset.metadata?.pivotMode ?
       (asset.metadata.pivotMode === 'OBJECT' ? 'Original Blender pivot · Y-up coordinates' : 'Geometry-center pivot · Y-up coordinates') : 'Pivot stored in the GLB';
-    setSidebar(false);
+    if (matchMedia('(max-width: 800px)').matches) setSidebar(false);
   }
   updateSelection();
   renderList();
@@ -562,6 +562,15 @@ async function loadDemo() {
   }
 }
 
+function downloadFile(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  downloadURLs.add(url);
+  const link = document.createElement('a');
+  link.href = url; link.download = filename;
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => { URL.revokeObjectURL(url); downloadURLs.delete(url); }, 60000);
+}
+
 function updateExportSummary() {
   const includeHidden = $('export-hidden').checked;
   const count = state.assets.filter(asset => includeHidden || asset.root.visible).length;
@@ -596,12 +605,7 @@ async function saveSceneGLB() {
     if (!(buffer instanceof ArrayBuffer)) throw new Error('The exporter did not produce a GLB file.');
     const filename = sceneFilename($('export-filename').value);
     $('export-filename').value = filename;
-    const url = URL.createObjectURL(new Blob([buffer], { type: 'model/gltf-binary' }));
-    downloadURLs.add(url);
-    const link = document.createElement('a');
-    link.href = url; link.download = filename;
-    document.body.append(link); link.click(); link.remove();
-    setTimeout(() => { URL.revokeObjectURL(url); downloadURLs.delete(url); }, 60000);
+    downloadFile(new Blob([buffer], { type: 'model/gltf-binary' }), filename);
     $('export-dialog').close();
     const count = snapshot.children.length;
     notify(`GLB download started · ${count} object${count === 1 ? '' : 's'} saved. Open it in Blender with File → Import → glTF 2.0.`, false, 8500);
@@ -618,6 +622,109 @@ async function saveSceneGLB() {
   }
 }
 
+const screenshotPixelLimit = 4096 * 2160;
+
+function screenshotLimits() {
+  const gl = renderer.getContext();
+  const [width, height] = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+  const limit = Math.min(4096, renderer.capabilities.maxTextureSize, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+  return { width: Math.min(limit, width), height: Math.min(limit, height) };
+}
+
+function openScreenshotDialog() {
+  if ($('open-screenshot').disabled || transform.dragging) return;
+  if (state.walk) leaveWalk();
+  const limits = screenshotLimits();
+  const canvas = renderer.domElement;
+  const scale = Math.min(1, limits.width / canvas.width, limits.height / canvas.height,
+    Math.sqrt(screenshotPixelLimit / (canvas.width * canvas.height)));
+  $('screenshot-width').max = limits.width;
+  $('screenshot-height').max = limits.height;
+  $('screenshot-width').value = Math.max(1, Math.floor(canvas.width * scale));
+  $('screenshot-height').value = Math.max(1, Math.floor(canvas.height * scale));
+  $('screenshot-status').hidden = true;
+  $('screenshot-dialog').showModal();
+}
+
+function renderScreenshot(width, height) {
+  const size = renderer.getSize(new THREE.Vector2());
+  const pixelRatio = renderer.getPixelRatio();
+  const { aspect, fov } = camera;
+  const helpers = [grid, selectionBox, pivot, transform.getHelper(), drawing.grid, drawing.preview, ...graphics.lightHelpers];
+  const visibility = helpers.map(helper => helper.visible);
+  const image = document.createElement('canvas');
+  image.width = width;
+  image.height = height;
+  const context = image.getContext('2d', { alpha: false });
+  if (!context) throw new Error('The browser could not create an image at that size.');
+  const styles = getComputedStyle($('viewport'));
+  const background = context.createLinearGradient(0, 0, 0, height);
+  background.addColorStop(0, styles.getPropertyValue('--viewport-top-color').trim());
+  background.addColorStop(1, styles.getPropertyValue('--viewport-bottom-color').trim());
+  context.fillStyle = background;
+  context.fillRect(0, 0, width, height);
+
+  try {
+    for (const helper of helpers) helper.visible = false;
+    renderer.setDrawingBufferSize(width, height, 1);
+    const gl = renderer.getContext();
+    if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) {
+      throw new Error('The graphics device could not render at that size.');
+    }
+    camera.aspect = width / height;
+    // Crop a wider image vertically, or a narrower image horizontally.
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(
+      Math.tan(THREE.MathUtils.degToRad(fov) / 2) * Math.min(1, aspect / camera.aspect),
+    ));
+    camera.updateProjectionMatrix();
+    graphics.resize(width, height);
+    graphics.render();
+    if (gl.isContextLost()) throw new Error('The graphics connection was lost.');
+    context.drawImage(renderer.domElement, 0, 0);
+  } finally {
+    helpers.forEach((helper, index) => { helper.visible = visibility[index]; });
+    camera.aspect = aspect;
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+    renderer.setDrawingBufferSize(size.x, size.y, pixelRatio);
+    graphics.resize(size.x, size.y);
+  }
+  return image;
+}
+
+async function saveScreenshot(event) {
+  event.preventDefault();
+  const download = $('download-screenshot');
+  if (download.disabled) return;
+  const width = $('screenshot-width').valueAsNumber;
+  const height = $('screenshot-height').valueAsNumber;
+  const type = $('screenshot-format').value;
+  const status = $('screenshot-status');
+  status.hidden = false;
+  status.classList.remove('error');
+  if (width * height > screenshotPixelLimit) {
+    status.textContent = 'Choose a resolution with up to 8,847,360 pixels.';
+    status.classList.add('error');
+    return;
+  }
+
+  download.disabled = $('cancel-screenshot').disabled = true;
+  status.textContent = 'Rendering image…';
+  try {
+    const image = renderScreenshot(width, height);
+    const file = await new Promise(resolve => image.toBlob(resolve, type, 0.95));
+    if (!file || file.type !== type) throw new Error('The browser could not encode the selected format.');
+    downloadFile(file, `apartment-view-${width}x${height}.${type === 'image/jpeg' ? 'jpg' : 'png'}`);
+    $('screenshot-dialog').close();
+    notify('Screenshot download started.');
+  } catch (error) {
+    status.textContent = `Could not export the screenshot. ${error.message}`;
+    status.classList.add('error');
+  } finally {
+    download.disabled = $('cancel-screenshot').disabled = false;
+  }
+}
+
 function visibleMeshes() {
   return state.assets.flatMap(asset => asset.meshes.filter(mesh => {
     for (let parent = mesh; parent; parent = parent.parent) if (!parent.visible) return false;
@@ -626,10 +733,12 @@ function visibleMeshes() {
 }
 
 function setSidebar(open) {
-  const compact = matchMedia('(max-width: 800px)').matches;
-  $('sidebar').classList.toggle('open', open && compact);
-  $('sidebar').inert = compact && !open;
-  $('sidebar-toggle').setAttribute('aria-expanded', String(open && compact));
+  const sidebar = $('sidebar');
+  const toggle = $('sidebar-toggle');
+  const restoreFocus = !open && sidebar.contains(document.activeElement);
+  sidebar.hidden = !open;
+  toggle.setAttribute('aria-expanded', String(open));
+  if (restoreFocus) toggle.focus();
 }
 
 function updateOrbitHint() {
@@ -768,6 +877,12 @@ async function exitFullscreen() {
 }
 
 function bindUI() {
+  $('open-screenshot').addEventListener('click', openScreenshotDialog);
+  $('screenshot-form').addEventListener('submit', saveScreenshot);
+  $('cancel-screenshot').addEventListener('click', () => $('screenshot-dialog').close());
+  $('screenshot-dialog').addEventListener('cancel', event => {
+    if ($('download-screenshot').disabled) event.preventDefault();
+  });
   $('enter-fullscreen').addEventListener('click', enterFullscreen);
   $('exit-fullscreen').addEventListener('click', exitFullscreen);
   document.addEventListener('fullscreenchange', () => {
@@ -848,10 +963,12 @@ function bindUI() {
       if (event.key === 'Escape') { syncTransformFields(true); input.blur(); }
     });
   }
-  $('sidebar-toggle').addEventListener('click', () => setSidebar(!$('sidebar').classList.contains('open')));
-  $('sidebar-close').addEventListener('click', () => { setSidebar(false); $('sidebar-toggle').focus(); });
-  matchMedia('(max-width: 800px)').addEventListener('change', () => setSidebar(false));
-  setSidebar(false);
+  $('sidebar-toggle').addEventListener('click', () => {
+    const open = $('sidebar').hidden;
+    setSidebar(open);
+    if (open && matchMedia('(max-width: 800px)').matches) $('sidebar-close').focus();
+  });
+  $('sidebar-close').addEventListener('click', () => setSidebar(false));
   $('help-button').addEventListener('click', () => $('help-dialog').showModal());
   $('display-help').addEventListener('click', () => $('help-dialog').showModal());
   $('close-help').addEventListener('click', () => $('help-dialog').close());
@@ -968,7 +1085,7 @@ async function init() {
   renderer.toneMappingExposure = 1.1;
   container.append(renderer.domElement);
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(42, 1, 0.01, 300);
+  camera = new THREE.PerspectiveCamera($('fov').valueAsNumber, 1, 0.01, 300);
   camera.position.set(9, 10, 12);
   orbit = new OrbitControls(camera, renderer.domElement);
   orbit.enableDamping = true;

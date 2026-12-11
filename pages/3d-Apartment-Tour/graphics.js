@@ -134,6 +134,7 @@ export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, no
   for (const id of ['ssao', 'gtao', 'ssr']) $(id).onchange = configureEffects;
   configureEffects();
   return {
+    get lightHelpers() { return Array.from(lights.values(), entry => entry.helper); },
     resize(width, height) { composer?.setSize(width, height); },
     render() {
       if (!composer) { renderer.render(scene, camera); return; }
