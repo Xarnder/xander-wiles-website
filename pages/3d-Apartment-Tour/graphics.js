@@ -8,8 +8,146 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { MaterialReflectionPass } from './reflection-pass.js';
 
 const $ = id => document.getElementById(id);
+const cityPanorama = new URL('../../assets/HDRIS/City Golden Hour.webp', import.meta.url);
+const dayPanorama = new URL('../../assets/HDRIS/Bloem Hill Day.hdr', import.meta.url);
+const cityYaw = Math.PI * 0.10;
+const cityPitch = 0.13;
+// The bright patch in the panorama is at about (65%, 46%), from the top left.
+const citySunElevation = Math.PI * (0.5 - 0.46);
+const citySunAzimuth = Math.PI * 2 * (0.65 - 0.5);
+const citySunDirection = new THREE.Vector3(
+  Math.cos(citySunAzimuth) * Math.cos(citySunElevation),
+  Math.sin(citySunElevation),
+  Math.sin(citySunAzimuth) * Math.cos(citySunElevation),
+).applyEuler(new THREE.Euler(cityPitch, cityYaw, 0, 'YXZ'));
+const dayDirection = new THREE.Vector3(0.55, 0.8, 0.35).normalize();
+const lightingPresets = {
+  day: {
+    direction: dayDirection, sky: 0xe1ebff, ground: 0xa8a18f, sunColor: 0xfff0db,
+    sun: 1.2, ambient: 1.4, environment: 0.85, background: 0.95, exposure: 1.1,
+  },
+  golden: {
+    direction: citySunDirection, sky: 0xd0dbff, ground: 0xa89180, sunColor: 0xffad68,
+    sun: 2.4, ambient: 1.5, environment: 1.35, background: 1.0, exposure: 1.2,
+  },
+  dusk: {
+    direction: citySunDirection, sky: 0xb6bafa, ground: 0x947e84, sunColor: 0xff9779,
+    sun: 0.9, ambient: 1.2, environment: 0.85, background: 0.80, exposure: 1.1, lamps: 0.3,
+    grade: ['#a1a2df', '#dfafb2'],
+  },
+  twilight: {
+    direction: dayDirection, sky: 0x94b5ff, ground: 0x7d87ae, sunColor: 0xbac9ff,
+    sun: 0.4, ambient: 0.9, environment: 0.60, background: 0.66, exposure: 1.1, lamps: 0.65,
+    grade: ['#8fafff', '#939bd8'],
+  },
+  night: {
+    direction: dayDirection, sky: 0x7f9acb, ground: 0x6a7183, sunColor: 0xa4b8df,
+    sun: 0.2, ambient: 0.7, environment: 0.40, background: 0.54, exposure: 1.1, lamps: 1,
+    grade: ['#536caa', '#45618d'],
+  },
+};
 
-export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, notify, resetView }) {
+function preparePanorama(texture, colorSpace) {
+  texture.colorSpace = colorSpace;
+  texture.mapping = THREE.EquirectangularReflectionMapping;
+  return texture;
+}
+
+function gradeCityPanorama(image, grade) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.min(2048, image.width);
+  canvas.height = canvas.width / 2;
+  const context = canvas.getContext('2d');
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const tint = context.createLinearGradient(0, 0, 0, canvas.height);
+  tint.addColorStop(0, grade[0]);
+  tint.addColorStop(0.47, grade[1]);
+  tint.addColorStop(0.58, '#fff');
+  context.globalCompositeOperation = 'multiply';
+  context.fillStyle = tint;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  return preparePanorama(new THREE.CanvasTexture(canvas), THREE.SRGBColorSpace);
+}
+
+// The stock AO passes treat a leaf card as a solid polygon in their
+// normal/depth buffer. Use the same alpha cutout as the color pass.
+function useCutoutNormals(pass) {
+  const masks = new Map();
+  if (pass.blendMaterial) {
+    // Thin foliage still picks up overly strong cavity shading at close
+    // overlaps. The normal buffer's alpha marks those pixels independently.
+    const blend = pass.blendMaterial;
+    blend.uniforms.tSurfaceNormals = { value: pass.normalRenderTarget.texture };
+    blend.fragmentShader = blend.fragmentShader
+      .replace('uniform float intensity;', 'uniform float intensity; uniform sampler2D tSurfaceNormals;')
+      .replace('texel.rgb, intensity)', 'texel.rgb, intensity * mix(0.25, 1.0, texture2D(tSurfaceNormals, vUv).a))');
+  }
+  function normalFor(source) {
+    if (!source.alphaTest || (!source.map && !source.alphaMap)) return pass.normalMaterial;
+    if (masks.has(source)) return masks.get(source).material;
+    const material = pass.normalMaterial.clone();
+    material.side = source.side;
+    material.map = source.map;
+    material.alphaMap = source.alphaMap;
+    material.alphaTest = source.alphaTest;
+    material.opacity = source.opacity;
+    material.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_pars_fragment>', `
+        #include <normal_pars_fragment>
+        #include <map_pars_fragment>
+        #include <alphamap_pars_fragment>
+        #include <alphatest_pars_fragment>
+      `).replace('#include <normal_fragment_begin>', `
+        #include <map_fragment>
+        #include <alphamap_fragment>
+        #include <alphatest_fragment>
+        #include <normal_fragment_begin>
+      `).replace('packNormalToRGB( normal ), diffuseColor.a', 'packNormalToRGB( normal ), 0.0');
+    };
+    const release = () => {
+      source.removeEventListener('dispose', release);
+      masks.delete(source);
+      material.dispose();
+    };
+    masks.set(source, { material, release });
+    source.addEventListener('dispose', release);
+    return material;
+  }
+  pass.renderOverride = function (renderer, _override, target, clearColor, clearAlpha) {
+    const originalColor = renderer.getClearColor(this.originalClearColor);
+    const originalAlpha = renderer.getClearAlpha();
+    const originalAutoClear = renderer.autoClear;
+    const shadowAutoUpdate = renderer.shadowMap.autoUpdate;
+    const materials = [];
+    try {
+      renderer.setRenderTarget(target);
+      renderer.autoClear = false;
+      renderer.shadowMap.autoUpdate = false;
+      renderer.setClearColor(clearColor, clearAlpha);
+      renderer.clear();
+      this.scene.traverseVisible(object => {
+        if (!object.isMesh) return;
+        const source = object.material;
+        materials.push([object, source]);
+        object.material = Array.isArray(source) ? source.map(normalFor) : normalFor(source);
+      });
+      renderer.render(this.scene, this.camera);
+    } finally {
+      for (const [object, source] of materials) object.material = source;
+      renderer.shadowMap.autoUpdate = shadowAutoUpdate;
+      renderer.autoClear = originalAutoClear;
+      renderer.setClearColor(originalColor, originalAlpha);
+    }
+  };
+  const dispose = pass.dispose.bind(pass);
+  pass.dispose = () => {
+    for (const { release } of masks.values()) release();
+    dispose();
+  };
+  return pass;
+}
+
+export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, notify, resetView, refreshLighting }) {
   function slider(id, apply, unit = '') {
     $(id).addEventListener('input', () => {
       $(id + '-value').value = $(id).value + unit;
@@ -28,27 +166,80 @@ export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, no
   slider('sun', value => { sun.intensity = value; });
   slider('ambient', value => { ambient.intensity = value; });
   slider('environment', value => { scene.environmentIntensity = value; });
-  $('background').oninput = event => { scene.background = new THREE.Color(event.target.value); };
+  slider('exposure', value => { renderer.toneMappingExposure = value; });
 
-  let uploadedEnvironment;
-  let uploadGeneration = 0;
+  let uploadedEnvironment, activeLighting = null;
+  const presetTextures = new Map();
+  let environmentGeneration = 0;
+  $('background').oninput = event => {
+    environmentGeneration++;
+    scene.background = new THREE.Color(event.target.value);
+    $('lighting-preset').value = 'custom';
+  };
+  function setLightingSlider(id, value) {
+    $(id).value = value;
+    $(id).dispatchEvent(new Event('input'));
+  }
+  function setEnvironment(texture, presetName = 'custom') {
+    const preset = lightingPresets[presetName];
+    const city = preset && presetName !== 'day';
+    scene.environment = texture;
+    scene.background = texture;
+    scene.backgroundRotation.set(city ? cityPitch : 0, city ? cityYaw : preset ? -2.15 : 0, 0);
+    scene.environmentRotation.copy(scene.backgroundRotation);
+    scene.backgroundIntensity = preset?.background ?? 1;
+    activeLighting = preset ?? null;
+    ambient.color.setHex(preset?.sky ?? 0xe9f2ff);
+    ambient.groundColor.setHex(preset?.ground ?? 0x99a7b5);
+    $('lighting-preset').value = presetName;
+    if (preset) {
+      for (const id of ['exposure', 'environment', 'sun', 'ambient']) setLightingSlider(id, preset[id]);
+    }
+    refreshLighting();
+  }
+  async function applyLightingPreset(name) {
+    const preset = lightingPresets[name];
+    if (!preset) return;
+    const generation = ++environmentGeneration;
+    try {
+      const base = name === 'day' ? 'day' : 'golden';
+      if (!presetTextures.has(base)) {
+        const texture = base === 'day'
+          ? preparePanorama(await new RGBELoader().loadAsync(dayPanorama.href), THREE.LinearSRGBColorSpace)
+          : preparePanorama(await new THREE.TextureLoader().loadAsync(cityPanorama.href), THREE.SRGBColorSpace);
+        if (generation !== environmentGeneration) { texture.dispose(); return; }
+        presetTextures.set(base, texture);
+      }
+      if (!presetTextures.has(name)) {
+        presetTextures.set(name, gradeCityPanorama(presetTextures.get(base).image, preset.grade));
+      }
+      setEnvironment(presetTextures.get(name), name);
+      uploadedEnvironment?.dispose();
+      uploadedEnvironment = null;
+      $('env-file').value = '';
+    } catch {
+      if (generation === environmentGeneration) {
+        $('lighting-preset').value = Object.keys(lightingPresets).find(key => lightingPresets[key] === activeLighting) ?? 'custom';
+        notify('Could not load the selected lighting preset.', true);
+      }
+    }
+  }
+  $('lighting-preset').onchange = event => applyLightingPreset(event.target.value);
+  $('city-environment').onclick = () => applyLightingPreset('golden');
   $('env-file').onchange = async event => {
     const file = event.target.files[0];
     if (!file) return;
-    const generation = ++uploadGeneration;
+    const generation = ++environmentGeneration;
     const url = URL.createObjectURL(file);
     try {
       const hdr = /\.hdr$/i.test(file.name);
       const texture = await (hdr ? new RGBELoader() : new THREE.TextureLoader()).loadAsync(url);
-      if (generation !== uploadGeneration) { texture.dispose(); return; }
-      if (!hdr) texture.colorSpace = THREE.SRGBColorSpace;
-      texture.mapping = THREE.EquirectangularReflectionMapping;
-      scene.environment = texture;
-      scene.background = texture;
+      if (generation !== environmentGeneration) { texture.dispose(); return; }
+      setEnvironment(preparePanorama(texture, hdr ? THREE.LinearSRGBColorSpace : THREE.SRGBColorSpace));
       uploadedEnvironment?.dispose();
       uploadedEnvironment = texture;
     } catch {
-      if (generation === uploadGeneration) notify('Could not read the environment image.', true);
+      if (generation === environmentGeneration) notify('Could not read the environment image.', true);
     } finally { URL.revokeObjectURL(url); }
   };
 
@@ -123,17 +314,19 @@ export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, no
       composer.addPass(ssr);
     } else composer.addPass(new RenderPass(scene, camera));
     if ($('ssao').checked) {
-      ssao = new SSAOPass(scene, camera, width, height);
+      ssao = useCutoutNormals(new SSAOPass(scene, camera, width, height));
       ssao.kernelRadius = 16;
       composer.addPass(ssao);
     }
-    if ($('gtao').checked) composer.addPass(new GTAOPass(scene, camera, width, height));
+    if ($('gtao').checked) composer.addPass(useCutoutNormals(new GTAOPass(scene, camera, width, height)));
     composer.addPass(new OutputPass());
     projection.elements.fill(0);
   }
   for (const id of ['ssao', 'gtao', 'ssr']) $(id).onchange = configureEffects;
   configureEffects();
   return {
+    applyLightingPreset,
+    get lighting() { return activeLighting; },
     get lightHelpers() { return Array.from(lights.values(), entry => entry.helper); },
     resize(width, height) { composer?.setSize(width, height); },
     render() {
@@ -152,7 +345,8 @@ export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, no
       composer.render();
     },
     dispose() {
-      uploadGeneration++;
+      environmentGeneration++;
+      for (const texture of presetTextures.values()) texture.dispose();
       uploadedEnvironment?.dispose();
       for (const entry of lights.values()) releaseLight(entry);
       disposeEffects();

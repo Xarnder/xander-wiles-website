@@ -17,8 +17,7 @@
 
   <!-- Other essential links -->
   <link rel="manifest" href="/pages/3d-Apartment-Tour/site.webmanifest">
-  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#111115" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#26272a">
   <link rel="stylesheet" href="/assets/css/style.css">
   <link rel="stylesheet" href="/pages/3d-Apartment-Tour/viewer.css">
   <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
@@ -112,9 +111,19 @@
               <button id="reset-camera" class="button subtle">Reset camera</button>
             </div>
           </details>
-          <details>
+          <details open>
             <summary>Lighting</summary>
             <div class="settings-fields">
+              <label for="lighting-preset">Time of day
+                <select id="lighting-preset">
+                  <option value="day">Day</option>
+                  <option value="golden" selected>Golden Hour</option>
+                  <option value="dusk">Dusk</option>
+                  <option value="twilight">Twilight</option>
+                  <option value="night">Night</option>
+                  <option value="custom" disabled>Custom</option>
+                </select>
+              </label>
               <label for="exposure">
                 Brightness
                 <output id="exposure-value" for="exposure">1.1</output>
@@ -161,12 +170,13 @@
           <details>
             <summary>Environment</summary>
             <div class="settings-fields">
+              <button id="city-environment" class="button subtle" type="button">Use City Golden Hour</button>
               <label for="background">
                 Background colour
                 <input type="color" id="background" value="#edf1f6" />
               </label>
-              <label for="env-file">Environment image (HDR, PNG or JPEG)</label>
-              <input id="env-file" type="file" accept=".hdr,.png,.jpg,.jpeg" />
+              <label for="env-file">Environment image (HDR, WebP, PNG or JPEG)</label>
+              <input id="env-file" type="file" accept=".hdr,.webp,.png,.jpg,.jpeg" />
             </div>
           </details>
           <details data-edit-only hidden>
@@ -342,6 +352,16 @@
         <summary>6. Furnish your room</summary>
         <p>Choose <strong>Furniture</strong> at the bottom of the view. Search or filter the catalogue, then click a piece to add it. You can add multiple copies. The new piece is selected with <strong>Move</strong> handles ready; use <strong>Scale / Rotate</strong> or the numeric fields to adjust it.</p>
         <p>Furniture starts on a nearby floor, or at the current drawing level in an empty scene. Select a floor first to furnish that level. Wall pieces start at the height shown in the catalogue; move them against your wall. <strong>Z / Shift+Z</strong> undo and redo additions and edits. Furniture is included in <strong>Save scene</strong> and remains individually editable when reopened.</p>
+      </details>
+      <details class="help-step">
+        <summary>Garden asset credits</summary>
+        <p>The oaks, shrubs, and grass tufts are adapted from models by LOLIPOP. Variants were selected, resized, and arranged for this garden, with textures and materials adjusted for real-time rendering. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
+        <ul>
+          <li><a href="https://sketchfab.com/3d-models/oak-trees-pack-17var-lods-seasons-gameready-a5e4e64f9f1d4089bdcc6170a9333393">Oak Trees Pack</a>, <a href="https://sketchfab.com/3d-models/bush-models-pack-gameready-lods-f2d9ffd3e6a94cf0b9464ccd66a4c2f8">Bush Models Pack</a>, and <a href="https://sketchfab.com/3d-models/grass-pack-lowpoly-game-ready-422f42f618d342c6958b02613dc57403">Grass Pack</a> by LOLIPOP.</li>
+          <li><a href="https://ambientcg.com/view?id=Grass005">Grass 005</a> by ambientCG (CC0).</li>
+          <li><a href="https://polyhaven.com/a/rock_moss_set_01">Rock Moss Set 01</a> by Kless Gyzen and <a href="https://polyhaven.com/a/square_concrete_pavers">Square Concrete Pavers</a> by Amal Kumar, via Poly Haven (CC0).</li>
+            <li>The Day preset uses <a href="https://polyhaven.com/a/bloem_hill_02">Bloem Hill 02</a> by Jenelle van Heerden and Greg Zaal, via Poly Haven (CC0).</li>
+        </ul>
       </details>
       <p class="privacy-note">Your models are read in this browser and are not uploaded. Save your scene before refreshing; unsaved edits and imported files are cleared. Displayed coordinates are Three.js Y-up coordinates.</p>
     </dialog>

@@ -21,6 +21,8 @@ export function createExportGroup(assetGroup, assets, { includeHidden = true } =
     root.userData.apartment_tour = {
       schemaVersion: 1, kind: 'object', objectName: asset.name,
       pivotMode: asset.metadata?.pivotMode || null, visible: asset.root.visible,
+      ...(asset.metadata?.garden ? { garden: true } : {}),
+      ...(asset.metadata?.exteriorGround ? { exteriorGround: true } : {}),
     };
     group.add(root);
   }

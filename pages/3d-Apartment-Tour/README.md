@@ -2,7 +2,9 @@
 
 A browser-local Three.js viewer for separate apartment GLBs. Import a batch of files or choose a folder; each model keeps its own pivot and saved scene placement. Save the edited scene as one GLB to reopen here or import into Blender. Unsaved edits and imported files stay in memory and are cleared when the page reloads.
 
-The default scene is Small House Version 3. Its 117 objects share replacement Three.js standard materials through the GLB material table. The house build reuses Forest Drift’s procedural generators for tiled colour and normal maps. To rebuild after editing the finishes, install Forest Drift’s npm dependencies and run `node tools/build-house.mjs "/path/to/Small House Version 3"` from this directory with Node 22.
+The default scene combines Small House Version 3 with a landscaped garden. The house build reuses Forest Drift’s procedural generators for tiled colour and normal maps. To rebuild after editing the finishes, install Forest Drift’s npm dependencies and run `node tools/build-house.mjs "/path/to/Small House Version 3"` from this directory with Node 22.
+
+Choose **Settings → Lighting → Time of day** to switch between Day, Golden Hour, Dusk, Twilight and Night. Golden Hour starts with the City Golden Hour panorama facing the city, with the directional light aligned to the bright horizon. Dusk, Twilight and Night grade the same panorama and progressively light the house, path and terrace. Day uses [Bloem Hill 02 by Jenelle van Heerden and Greg Zaal](https://polyhaven.com/a/bloem_hill_02) (CC0). To restore Golden Hour after changing environments, choose **Settings → Environment → Use City Golden Hour**.
 
 ### Replace the default house after a Blender edit
 
@@ -11,6 +13,26 @@ Export the updated objects with the Batch GLB settings below into a fresh folder
 From this directory, run `node tools/build-house.mjs "/path/to/new-export-folder"`. The builder replaces `small-house.glb` with the updated layout and procedural materials. Reload the tour locally to check it, then commit and push the rebuilt GLB and any changed finish definitions to publish.
 
 For a session-only preview, **Import models** accepts a regular combined GLB with its embedded materials. Import the rebuilt `small-house.glb` to preview the procedural finishes and individually editable objects.
+
+### Rebuild the default garden
+
+The garden loads from `garden.glb`. The 128 m circular hillside has a broad, gently sloping crest around the house and patio, with a longer descent beyond the garden. The hillside, planting beds, trees, path, terrace and furniture appear in **Objects** and are included in **Save scene**. The house's original flat ground is used if the garden cannot load.
+
+Place the following files in a source directory outside the repository, then run the build from this directory with Blender 5.2 and Node 22 or later.
+
+- Download the 1K GLB editions of the [Oak Trees Pack](https://sketchfab.com/3d-models/oak-trees-pack-17var-lods-seasons-gameready-a5e4e64f9f1d4089bdcc6170a9333393), [Bush Models Pack](https://sketchfab.com/3d-models/bush-models-pack-gameready-lods-f2d9ffd3e6a94cf0b9464ccd66a4c2f8), and [Grass Pack](https://sketchfab.com/3d-models/grass-pack-lowpoly-game-ready-422f42f618d342c6958b02613dc57403) by LOLIPOP and save them as `oak.glb`, `bush.glb`, and `grass.glb`. The garden adapts selected models, materials and textures under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Extract `Grass005_1K-JPG_Color.jpg`, `Grass005_1K-JPG_NormalGL.jpg`, and `Grass005_1K-JPG_Roughness.jpg` from [Grass 005 by ambientCG](https://ambientcg.com/view?id=Grass005) (CC0).
+- Download the 1K glTF edition of [Rock Moss Set 01 by Kless Gyzen](https://polyhaven.com/a/rock_moss_set_01) (CC0). Rename the glTF file to `rock.gltf` and keep its `.bin` file and `textures/` directory beside it.
+- Save the 1K JPG Diffuse, Normal (GL), and Rough maps from [Square Concrete Pavers by Amal Kumar](https://polyhaven.com/a/square_concrete_pavers) (CC0) as `paver_Diffuse.jpg`, `paver_nor_gl.jpg`, and `paver_Rough.jpg`.
+
+```sh
+blender --background --python-exit-code 1 --python tools/build-garden.py -- /path/to/sources /tmp/garden-raw.glb
+npx @gltf-transform/cli@4.5.1 optimize /tmp/garden-raw.glb garden.glb \
+  --compress quantize --texture-compress webp --texture-size 1024 \
+  --flatten false --instance false --join false --palette false --simplify false
+```
+
+Pass an additional `.blend` destination after `/tmp/garden-raw.glb` to save the packed Blender source. Its hillside is a single quad mesh. The browser GLB renders the same surface as triangles.
 
 ## Run
 

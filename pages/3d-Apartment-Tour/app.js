@@ -37,6 +37,16 @@ const pointer = new THREE.Vector2();
 const keys = new Set();
 const assetGroup = new THREE.Group();
 assetGroup.name = 'Apartment assets';
+const eveningLights = [
+  { position: [-0.1, 2.12, 1.6], power: 22, range: 5.3, color: 0xffd4a2 },
+  { position: [1.02, 0.36, 5.48], power: 4, range: 3.0, color: 0xffca80 },
+  { position: [-0.29, -0.02, 9.94], power: 10, range: 3.7, color: 0xff9c53 },
+].map(({ position, power, range, color }) => {
+  const light = new THREE.PointLight(color, 0, range);
+  light.position.fromArray(position);
+  light.visible = false;
+  return { light, power };
+});
 const loader = new GLTFLoader();
 const resources = new Set();
 const downloadURLs = new Set();
@@ -396,8 +406,16 @@ function updateSceneBounds() {
   bounds = new THREE.Box3();
   for (const asset of state.assets) if (asset.root.visible) bounds.expandByObject(asset.root, true);
   const valid = !bounds.isEmpty();
-  ground.visible = valid && $('show-floor').checked;
+  const hasTerrain = state.assets.some(asset => asset.root.visible && asset.metadata?.exteriorGround);
+  ground.visible = valid && !hasTerrain && $('show-floor').checked;
   grid.visible = valid && $('show-grid').checked && !drawing?.active;
+  const landscaped = state.assets.some(asset => asset.root.visible && asset.metadata?.garden);
+  const lighting = graphics?.lighting;
+  const lampLevel = landscaped ? lighting?.lamps ?? 0 : 0;
+  for (const { light, power } of eveningLights) {
+    light.visible = lampLevel > 0;
+    light.intensity = power * lampLevel;
+  }
   if (!valid) {
     orbit.minDistance = 0.05; orbit.maxDistance = 200;
     camera.near = 0.01; camera.far = 300; camera.updateProjectionMatrix();
@@ -411,10 +429,20 @@ function updateSceneBounds() {
   grid.position.copy(ground.position);
   grid.position.y += 0.004;
   grid.scale.setScalar(Math.max(1, Math.ceil(span / 10)));
-  shadow.position.set(center.x + span * 0.3, bounds.max.y + span * 1.2, center.z + span * 0.5);
-  shadow.target.position.copy(center);
-  const extent = span * 0.8;
+  if (lighting) {
+    if (landscaped) shadow.target.position.set(1, 0, 2);
+    else shadow.target.position.copy(center);
+    shadow.position.copy(shadow.target.position).addScaledVector(lighting.direction, span * 1.5 + size.y);
+  } else if (landscaped) {
+    shadow.position.set(16, 18, 7);
+    shadow.target.position.set(1, 0, 2);
+  } else {
+    shadow.position.set(center.x + span * 0.3, bounds.max.y + span * 1.2, center.z + span * 0.5);
+    shadow.target.position.copy(center);
+  }
+  const extent = landscaped ? 19 : span * 0.8;
   Object.assign(shadow.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, near: 0.1, far: span * 5 + 20 });
+  shadow.color.setHex(lighting?.sunColor ?? (landscaped ? 0xffe6c1 : 0xfff4df));
   shadow.shadow.camera.updateProjectionMatrix();
   camera.far = Math.max(200, span * 30);
   camera.near = Math.min(0.05, span / 1000);
@@ -423,17 +451,19 @@ function updateSceneBounds() {
   orbit.minDistance = drawing?.active ? 0.05 : Math.max(0.05, span / 100);
 }
 
-function frameBounds(box, top = false) {
+function frameBounds(box, top = false, terraceBounds = null) {
   if (!box || box.isEmpty()) box = new THREE.Box3(new THREE.Vector3(-6, 0, -5), new THREE.Vector3(6, 0, 5));
   leaveWalk();
   // Read the current viewport so Fit also works immediately after a resize.
   const rect = $('canvas-container').getBoundingClientRect();
   camera.aspect = rect.width / Math.max(1, rect.height);
   camera.updateProjectionMatrix();
-  const size = box.getSize(new THREE.Vector3());
-  const center = box.getCenter(new THREE.Vector3());
+  const frameBoxes = terraceBounds ? [box, terraceBounds] : [box];
+  const center = (terraceBounds ? box.clone().union(terraceBounds) : box).getCenter(new THREE.Vector3());
   const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
-  const direction = top ? new THREE.Vector3(0, 1, 0.0001) : new THREE.Vector3(0.82, 0.92, 1.1).normalize();
+  const direction = top ? new THREE.Vector3(0, 1, 0.0001)
+    : terraceBounds ? new THREE.Vector3(-0.51, 0.66, 1.30)
+    : new THREE.Vector3(0.82, 0.92, 1.1);
   direction.normalize();
   const right = new THREE.Vector3().crossVectors(camera.up, direction).normalize();
   const up = new THREE.Vector3().crossVectors(direction, right).normalize();
@@ -451,12 +481,14 @@ function frameBounds(box, top = false) {
   let distance = 0;
   // Fit every corner in camera space, including perspective depth. A width-only
   // fit can clip the front corners of a box when viewed at an angle.
-  for (const x of [-0.5, 0.5]) for (const y of [-0.5, 0.5]) for (const z of [-0.5, 0.5]) {
-    const corner = new THREE.Vector3(size.x * x, size.y * y, size.z * z);
-    const projected = Math.max(Math.abs(corner.dot(up)) / heightRatio, Math.abs(corner.dot(right)) / camera.aspect / widthRatio);
-    distance = Math.max(distance, corner.dot(direction) + projected / Math.tan(halfFov));
+  for (const frame of frameBoxes) {
+    for (const x of [frame.min.x, frame.max.x]) for (const y of [frame.min.y, frame.max.y]) for (const z of [frame.min.z, frame.max.z]) {
+      const corner = new THREE.Vector3(x, y, z).sub(center);
+      const projected = Math.max(Math.abs(corner.dot(up)) / heightRatio, Math.abs(corner.dot(right)) / camera.aspect / widthRatio);
+      distance = Math.max(distance, corner.dot(direction) + projected / Math.tan(halfFov));
+    }
   }
-  distance = Math.max(distance * 1.16, 0.2);
+  distance = Math.max(distance * (terraceBounds ? 1.05 : 1.16), 0.2);
   const damping = orbit.enableDamping;
   orbit.enableDamping = false;
   orbit.update(); // Clear residual drag motion before positioning the camera.
@@ -534,15 +566,34 @@ async function loadDemo() {
   $('settings-button').setAttribute('aria-expanded', 'false');
   const errors = [];
   try {
-    const file = 'small-house.glb';
+    const houseFile = 'small-house.glb';
+    const gardenFile = 'garden.glb';
     $('load-progress').removeAttribute('value');
-    const gltf = await loader.loadAsync(new URL(file, import.meta.url).href);
+    const [house, garden] = await Promise.allSettled([houseFile, gardenFile].map(
+      file => loader.loadAsync(new URL(file, import.meta.url).href),
+    ));
     if (generation !== state.generation) {
-      disposeResources(collectResources(gltf.scene));
+      for (const result of [house, garden]) {
+        if (result.status === 'fulfilled') disposeResources(collectResources(result.value.scene));
+      }
       return;
     }
+    if (house.status === 'rejected') {
+      if (garden.status === 'fulfilled') disposeResources(collectResources(garden.value.scene));
+      throw house.reason;
+    }
     clearScene(false);
-    addGLTF(gltf, file, 'default:small-house', true);
+    const houseAssets = addGLTF(house.value, houseFile, 'default:small-house', true);
+    try {
+      if (garden.status === 'rejected') throw garden.reason;
+      addGLTF(garden.value, gardenFile, 'default:garden', true);
+      for (const asset of houseAssets) {
+        if (asset.metadata?.exteriorGround) removeAsset(asset, false);
+      }
+    } catch (error) {
+      console.error('Default garden failed to load:', error);
+      errors.push('The house loaded, but the garden could not be opened.');
+    }
     $('load-progress').value = 1;
   } catch (error) { errors.push(error.message); }
   finally {
@@ -552,10 +603,16 @@ async function loadDemo() {
     updateSceneBounds();
     updateSceneUI();
     const houseBounds = new THREE.Box3();
+    const terraceBounds = new THREE.Box3();
     for (const asset of state.assets) {
-      if (!asset.metadata?.exteriorGround) houseBounds.expandByObject(asset.root);
+      const { exteriorGround, garden, gardenFrame } = asset.metadata || {};
+      if (gardenFrame) terraceBounds.expandByObject(asset.root);
+      else if (!garden && !exteriorGround) houseBounds.expandByObject(asset.root);
     }
-    frameBounds(houseBounds);
+    // Compose around the house and the upper terrace edge. The full patio is
+    // available by zooming out or using Fit scene.
+    if (!terraceBounds.isEmpty()) terraceBounds.max.z = Math.min(terraceBounds.max.z, terraceBounds.min.z + 1.4);
+    frameBounds(houseBounds, false, terraceBounds.isEmpty() ? null : terraceBounds);
     $('import-errors').hidden = !errors.length;
     $('import-errors').textContent = errors.join('\n');
     if (errors.length) notify(errors[0], true, 9000);
@@ -794,9 +851,19 @@ function beginWalk() {
   if (!('requestPointerLock' in renderer.domElement) || matchMedia('(pointer: coarse)').matches) {
     return notify('Use Orbit on touch devices. Walk mode needs a desktop mouse and keyboard.');
   }
-  const center = bounds.getCenter(new THREE.Vector3());
-  const size = bounds.getSize(new THREE.Vector3());
-  camera.position.set(center.x, bounds.min.y + 1.65, center.z + size.z * 0.32);
+  const landscaped = state.assets.some(asset => asset.root.visible && asset.metadata?.garden);
+  const walkBounds = new THREE.Box3();
+  if (landscaped) {
+    for (const asset of state.assets) {
+      if (asset.root.visible && !asset.metadata?.garden && !asset.metadata?.exteriorGround) {
+        walkBounds.expandByObject(asset.root);
+      }
+    }
+  }
+  const startBounds = walkBounds.isEmpty() ? bounds : walkBounds;
+  const center = startBounds.getCenter(new THREE.Vector3());
+  const size = startBounds.getSize(new THREE.Vector3());
+  camera.position.set(center.x, startBounds.min.y + 1.65, landscaped ? startBounds.max.z + 2.15 : center.z + size.z * 0.32);
   camera.lookAt(center.x, camera.position.y, center.z - size.z * 0.2);
   orbit.enabled = false;
   state.walk = true;
@@ -941,7 +1008,6 @@ function bindUI() {
   $('show-floor').addEventListener('change', updateSceneBounds);
   $('show-grid').addEventListener('change', updateSceneBounds);
   $('show-shadows').addEventListener('change', event => { renderer.shadowMap.enabled = event.target.checked; scene.traverse(object => { if (object.material) for (const m of Array.isArray(object.material) ? object.material : [object.material]) m.needsUpdate = true; }); });
-  $('exposure').addEventListener('input', event => { renderer.toneMappingExposure = Number(event.target.value); $('exposure-value').value = event.target.value; });
   $('deselect').addEventListener('click', () => selectAsset(null));
   $('focus-object').addEventListener('click', () => {
     if (!state.selected) return;
@@ -1093,7 +1159,7 @@ async function init() {
   orbit.maxPolarAngle = Math.PI * 0.49;
   orbit.target.set(0, 0.8, 0);
   const ambient = new THREE.HemisphereLight(0xe9f2ff, 0x99a7b5, 1);
-  scene.add(assetGroup, ambient);
+  scene.add(assetGroup, ambient, ...eveningLights.map(({ light }) => light));
   const environment = new RoomEnvironment();
   const pmrem = new THREE.PMREMGenerator(renderer);
   const environmentTarget = pmrem.fromScene(environment, 0.04);
@@ -1161,7 +1227,7 @@ async function init() {
     leaveWalk();
   });
   graphics = setupGraphics({ renderer, scene, camera, orbit, sun: shadow, ambient, notify,
-    resetView: () => frameBounds(bounds) });
+    resetView: () => frameBounds(bounds), refreshLighting: updateSceneBounds });
   resizeObserver = new ResizeObserver(() => {
     const { width, height } = container.getBoundingClientRect();
     if (width < 1 || height < 1) return;
@@ -1198,11 +1264,12 @@ async function init() {
     drawing.dispose(); editHistory.clear();
     for (const record of resources) disposeResources(record);
     graphics.dispose();
+    for (const { light } of eveningLights) light.dispose();
     environmentTarget.dispose(); transform.dispose(); orbit.dispose(); walk.dispose();
     ground.geometry.dispose(); ground.material.dispose(); grid.geometry.dispose(); grid.material.dispose();
     selectionBox.geometry.dispose(); selectionBox.material.dispose(); pivot.geometry.dispose(); pivot.material.dispose(); renderer.dispose();
   });
-  await loadDemo();
+  await Promise.all([loadDemo(), graphics.applyLightingPreset('golden')]);
 }
 
 init().catch(error => {
