@@ -30,7 +30,7 @@ const records = {
 };
 records.watches.push(
     { ...records.watches[0], id: 'watched', movieTitle: 'Already watched', watched: true },
-    { ...records.watches[0], id: 'series', movieTitle: 'A series with a longer title', type: 'tv', year: '2023' },
+    { ...records.watches[0], id: 'series', watchStatus: 'new-episodes', imdbScore: '8.1', rtScore: '92%', movieTitle: 'A series with a longer title', type: 'tv', year: '2023' },
 );
 records.publicRecommendations.push({ ...records.publicRecommendations[0], id: 'public-series', title: 'A series with a longer title', type: 'tv' });
 if (new URLSearchParams(window.location.search).has('posterFailures')) {

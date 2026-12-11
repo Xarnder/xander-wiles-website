@@ -915,27 +915,6 @@ input[type="range"]:focus::-webkit-slider-runnable-track {
     z-index: 10;
 }
 
-.rewatch-badge {
-    left: auto;
-    right: 10px;
-    background: var(--neon-purple);
-    box-shadow: 0 0 15px rgba(168, 85, 247, 0.4);
-}
-
-.first-watch-badge {
-    left: auto;
-    right: 10px;
-    background: var(--accent);
-    box-shadow: 0 0 15px rgba(59, 130, 246, 0.4);
-}
-
-.new-episodes-badge {
-    left: auto;
-    right: 10px;
-    background: #f59e0b;
-    box-shadow: 0 0 15px rgba(245, 158, 11, 0.4);
-}
-
 .imdb-badge {
     top: auto;
     bottom: 85px;
@@ -1077,9 +1056,10 @@ input[type="range"]:focus::-webkit-slider-runnable-track {
     bottom: 32px;
     left: 50%;
     transform: translateX(-50%);
-    background: rgba(10, 10, 15, 0.4);
-
-
+    background: #111a2c;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: calc(100% - 24px);
     border: 1px solid rgba(255, 255, 255, 0.15);
     border-radius: 100px;
     padding: 14px 40px;
@@ -1105,6 +1085,7 @@ input[type="range"]:focus::-webkit-slider-runnable-track {
 
 .batch-btns {
     display: flex;
+    flex-wrap: wrap;
     gap: 15px;
 }
 
@@ -2470,3 +2451,25 @@ input:checked+.slider:before {
 @media (prefers-reduced-motion: reduce) {
     .orb { animation: none; }
 }
+
+.watch-tags { display: none; }
+.mode-watch .watch-tags:not(:empty),
+.watch-tags:has(.tag-rewatch, .tag-new-episodes) { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+.watch-tags span {
+    padding: 2px 5px;
+    border-radius: 5px;
+    color: #f2f4fa;
+    font-size: 10px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+.mode-watch .media-card :is(.card-genre, .imdb-badge, .rt-badge) { display: none; }
+.mode-watch .media-card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.mode-watch .media-card > img { pointer-events: none; -webkit-user-drag: none; }
+
+body:not(.mode-watch) .watch-tags :is(.tag-genre, .tag-imdb, .tag-rt) { display: none; }
+.watch-tags .tag-genre { background: #174e54; }
+.watch-tags .tag-imdb { background: #f5c518; color: #241b00; }
+.watch-tags .tag-rt { background: #9c302a; }
+.watch-tags .tag-rewatch { background: #663d91; }
+.watch-tags .tag-new-episodes { background: #224f91; }

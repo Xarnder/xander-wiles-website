@@ -3,7 +3,7 @@ import { getAuth, GoogleAuthProvider, signInWithRedirect, signInWithPopup, getRe
 import { getFirestore, collection, addDoc, setDoc, onSnapshot, query, where, doc, updateDoc, deleteDoc, getDocs, writeBatch } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 import { firebaseConfig } from './firebase-config.js';
-import { isOwner, watchLaterRedirect, youtubeSearchUrl } from './recommendations-model.mjs';
+import { isOwner, watchLaterRedirect, youtubeId, youtubeSearchUrl } from './recommendations-model.mjs';
 import { createPrivateEditor } from './private-editor.mjs';
 import { cleanTitle, getVideoData } from './youtube-title.mjs';
 import { mountCompactMobile } from './compact-mobile.mjs';
@@ -369,7 +369,7 @@ const batchPeopleToggles = document.getElementById('batch-people-toggles');
 const saveBatchPeopleBtn = document.getElementById('save-batch-people-btn');
 
 const modeDescriptions = {
-    watch: 'Open a title to search YouTube and choose a video.',
+    watch: 'Tap a title to open YouTube. Press and hold to edit.',
     edit: 'Open a title to edit its details.',
     organize: 'Drag titles between tiers.',
     select: 'Select titles for bulk actions.',
@@ -717,6 +717,34 @@ function updateBatchBar() {
 
 // Batch Actions
 batchCancelBtn.addEventListener('click', clearSelection);
+
+const batchWatchedBtn = document.getElementById('batch-watched-btn');
+batchWatchedBtn.addEventListener('click', async () => {
+    const selected = new Set(selectedCardIds);
+    const pending = cachedWatches.filter(item => selected.has(item.id) && !item.watched);
+    const watchedAt = Date.now();
+    batchWatchedBtn.disabled = true;
+    try {
+        for (let offset = 0; offset < pending.length; offset += 500) {
+            const batch = writeBatch(db);
+            for (const item of pending.slice(offset, offset + 500)) {
+                batch.update(doc(db, 'watches', item.id), { watched: true, watchedAt });
+            }
+            await batch.commit();
+        }
+        for (const id of selected) selectedCardIds.delete(id);
+        for (const card of document.querySelectorAll('.media-card.selected')) {
+            if (selected.has(card.dataset.id)) card.classList.remove('selected');
+        }
+        updateBatchBar();
+        showSuccess(pending.length ? 'Marked as watched' : 'Already watched');
+    } catch (error) {
+        console.error('Failed to mark selection as watched', error);
+        showAlert('Error', 'Could not finish marking the selection as watched. Please try again.');
+    } finally {
+        batchWatchedBtn.disabled = false;
+    }
+});
 
 batchMoveBtn.addEventListener('click', (e) => {
     e.preventDefault();
@@ -2228,20 +2256,14 @@ function renderCard(id, data, autoAppend = true) {
         <img alt="">
         ${data.watched && data.watchedAt ? `<span class="watched-at-tag">Watched ${timeAgo(data.watchedAt)} ago</span>` : ''}
         <span class="badge">${(data.type || 'movie').toUpperCase()}</span>
-        ${data.imdbScore && data.imdbScore !== 'N/A' ? `<span class="badge imdb-badge">IMDb ${data.imdbScore}</span>` : ''}
-        ${data.rtScore && data.rtScore !== 'N/A' ? `<span class="badge rt-badge">RT ${data.rtScore}</span>` : ''}
         ${data.watched ? '<span class="badge watched-badge">WATCHED</span>' : ''}
-        ${data.watchStatus === 'rewatch'
-            ? '<span class="badge rewatch-badge">REWATCH</span>'
-            : data.watchStatus === 'new-episodes'
-                ? '<span class="badge new-episodes-badge">NEW EPS</span>'
-                : '<span class="badge first-watch-badge">FIRST WATCH</span>'}
         <div class="card-info">
             <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 5px;">
                 <h4 class="card-title" style="flex: 1;"></h4>
                 <span class="card-added-time" style="font-size: 9px; opacity: 0.5; white-space: nowrap; margin-top: 2px;">${timeAgo(data.timestamp)}</span>
             </div>
             <span class="card-year"></span>
+            <div class="watch-tags"></div>
             <div class="card-secondary-meta" style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 4px;">
                 <p style="margin:0; font-size:10px; color:#aaa;"></p>
                 <span class="card-genre"></span>
@@ -2280,6 +2302,29 @@ function renderCard(id, data, autoAppend = true) {
     appendReleaseBadge(card.querySelector('.card-info'), data);
     card.querySelector('.card-secondary-meta p').textContent = data.watchWith ? 'With: ' + data.watchWith : 'Solo';
     card.querySelector('.card-genre').textContent = data.genre || '';
+    const tags = card.querySelector('.watch-tags');
+    for (const [type, label, value] of [
+        ['genre', '', data.genre],
+        ['imdb', 'IMDb ', data.imdbScore],
+        ['rt', 'RT ', data.rtScore],
+    ]) {
+        if (value == null || !String(value).trim() || value === 'N/A') continue;
+        const tag = document.createElement('span');
+        tag.className = `tag-${type}`;
+        tag.textContent = label + value;
+        tags.append(tag);
+        if (label) {
+            const badge = tag.cloneNode(true);
+            badge.className = label === 'IMDb ' ? 'badge imdb-badge' : 'badge rt-badge';
+            card.append(badge);
+        }
+    }
+    if (data.watchStatus === 'rewatch' || data.watchStatus === 'new-episodes') {
+        const status = document.createElement('span');
+        status.className = `tag-${data.watchStatus}`;
+        status.textContent = data.watchStatus === 'rewatch' ? 'Rewatch' : 'New episodes coming';
+        tags.append(status);
+    }
     card.querySelector('.copy-link-btn').onclick = event => { event.stopPropagation(); window.copyToClipboard(youtubeSearchUrl(data)); };
     card.querySelector('.card-year').textContent = data.year || '';
     setPosterImage(card.querySelector('img'), data.thumb, `${displayTitle} poster`);
@@ -2287,6 +2332,43 @@ function renderCard(id, data, autoAppend = true) {
         if (event.target === card && (event.key === 'Enter' || event.key === ' ')) {
             event.preventDefault(); card.click();
         }
+    });
+
+    let press;
+    let suppressClick = false;
+    function cancelPress() {
+        clearTimeout(press?.timer);
+        press = null;
+    }
+    card.addEventListener('pointerdown', event => {
+        cancelPress();
+        suppressClick = true;
+        if (!event.isPrimary || event.button !== 0 || appMode !== 'watch' || event.target.closest('.card-actions')) return;
+        suppressClick = false;
+        press = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        card.setPointerCapture?.(event.pointerId);
+        press.timer = setTimeout(() => {
+            cancelPress();
+            suppressClick = true;
+            if (appMode === 'watch' && card.isConnected) openEditModal(id, data);
+        }, 550);
+    });
+    card.addEventListener('pointermove', event => {
+        if (press && press.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) {
+            suppressClick = true;
+            cancelPress();
+        }
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        card.addEventListener(type, event => {
+            if (press && press.id === event.pointerId) {
+                if (type !== 'pointerup') suppressClick = true;
+                cancelPress();
+            }
+        });
+    }
+    card.addEventListener('contextmenu', event => {
+        if (appMode === 'watch' && !event.target.closest('.card-actions')) event.preventDefault();
     });
 
     card.onclick = (e) => {
@@ -2304,7 +2386,9 @@ function renderCard(id, data, autoAppend = true) {
             return;
         }
         if (appMode === 'watch') {
-            window.open(youtubeSearchUrl(data), '_blank', 'noopener,noreferrer');
+            if (suppressClick && e.detail !== 0) return;
+            const video = youtubeId(data.url);
+            window.open(video ? `https://www.youtube.com/watch?v=${video}` : youtubeSearchUrl(data), '_blank', 'noopener,noreferrer');
         } else {
             // Edit Mode or others
             openEditModal(id, data);

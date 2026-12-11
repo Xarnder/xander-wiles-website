@@ -392,3 +392,60 @@ test('a top tier with 35 titles offers access to all pages when filters show onl
         assert.equal(writes.length, 0);
     } finally { app.close(); }
 });
+
+test('watch mode distinguishes a tap, a scroll and a held poster', async () => {
+    const app = await setup();
+    try {
+        const { w, $, opened } = app;
+        const card = w.document.querySelector('.media-card');
+        const pointer = (type, x = 0) => card.dispatchEvent(Object.assign(
+            new w.Event(type, { bubbles: true }),
+            { pointerId: 1, isPrimary: true, button: 0, clientX: x, clientY: 0 },
+        ));
+        const click = () => card.dispatchEvent(new w.MouseEvent('click', { detail: 1 }));
+        pointer('pointerdown');
+        pointer('pointerup');
+        click();
+        assert.match(opened[0], /^https:\/\/www\.youtube\.com\/watch\?v=/);
+        pointer('pointerdown');
+        pointer('pointermove', 20);
+        pointer('pointerup');
+        click();
+        assert.equal(opened.length, 1);
+        pointer('pointerdown');
+        await new Promise(resolve => setTimeout(resolve, 600));
+        pointer('pointerup');
+        click();
+        assert.equal($('recommendation-editor').open, true);
+        assert.equal(opened.length, 1);
+    } finally { app.close(); }
+});
+
+test('select mode marks only the chosen titles as watched', async () => {
+    const app = await setup();
+    try {
+        const { w, $, writes } = app;
+        w.document.querySelector('.mode-btn[data-mode="select"]').click();
+        const chosen = [...w.document.querySelectorAll('.media-card')].slice(0, 2);
+        assert.equal(chosen.length, 2);
+        chosen.forEach(card => card.click());
+        $('batch-watched-btn').click();
+        await settle();
+        assert.deepEqual(Array.from(writes, write => write.ref.id).sort(), chosen.map(card => card.dataset.id).sort());
+        assert.ok(writes.every(write => write.payload.watched && write.payload.watchedAt > 0));
+        assert.ok($('batch-actions-bar').classList.contains('hidden'));
+    } finally { app.close(); }
+});
+
+test('watch tags omit first-watch status and show rewatch or upcoming episodes alongside metadata', async () => {
+    const app = await setup();
+    try {
+        const { w, $ } = app;
+        const tags = id => Array.from(w.document.querySelectorAll(`[data-id="${id}"] .watch-tags span`), tag => tag.textContent);
+        assert.deepEqual(tags('film-0'), ['Drama']);
+        assert.deepEqual(tags('film-1'), ['Science Fiction', 'Rewatch']);
+        $('media-type-switch').querySelector('[data-type="tv"]').click();
+        await settle();
+        assert.deepEqual(tags('series'), ['Drama', 'IMDb 8.1', 'RT 92%', 'New episodes coming']);
+    } finally { app.close(); }
+});
