@@ -1,4 +1,5 @@
 import { cleanTitle, getVideoData } from './youtube-title.mjs';
+import { releaseFields } from './release-status.mjs';
 import { youtubeId } from './recommendations-model.mjs';
 
 // Both collections mount the same form and share paste/title behavior.
@@ -66,6 +67,12 @@ export function mountMediaEditor() {
                     <input id="editor-genre-input" name="genre" maxlength="80" placeholder="Enter a genre…" autocomplete="off">
                     <button type="button" id="clear-editor-genre">Clear genre</button>
                 </fieldset>
+                <label class="editor-checkbox">
+                    <input type="checkbox" name="notReleased" aria-controls="editor-release-date"> Not Released
+                </label>
+                <label id="editor-release-date" hidden>
+                    Release date <span>(optional)</span><input type="date" name="releaseDate">
+                </label>
                 <details id="editor-optional-fields" class="editor-optional-fields">
                     <summary>Optional details</summary>
                     <div class="editor-optional-content">
@@ -136,6 +143,8 @@ export function mountMediaEditor() {
         const section = event.target.closest('details');
         if (section) section.open = true;
     }, true);
+    const releaseToggle = editor.querySelector('[name="notReleased"]');
+    releaseToggle.addEventListener('change', () => syncReleaseDate(editor));
     const input = editor.querySelector('[name="genre"]');
     input.addEventListener('input', () => syncGenreSelection(editor));
     editor.querySelector('#clear-editor-genre').addEventListener('click', () => {
@@ -145,6 +154,23 @@ export function mountMediaEditor() {
     });
     return editor;
 }
+
+function syncReleaseDate(editor) {
+    editor.querySelector('#editor-release-date').hidden = !editor.querySelector('[name="notReleased"]').checked;
+}
+
+export function populateReleaseFields(editor, item) {
+    editor.querySelector('[name="notReleased"]').checked = item?.notReleased === true;
+    editor.querySelector('[name="releaseDate"]').value = item?.releaseDate || '';
+    syncReleaseDate(editor);
+}
+
+export function readReleaseFields(form, item) {
+    const notReleased = form.elements.namedItem('notReleased').checked;
+    if (!notReleased && item?.notReleased !== true) return {};
+    return releaseFields(notReleased, form.elements.namedItem('releaseDate').value);
+}
+
 
 export function bindTitleAutofill(editor, canEdit) {
     const form = editor.querySelector('form');

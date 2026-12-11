@@ -1,4 +1,4 @@
-import { mountMediaEditor, bindTitleAutofill, populateGenrePicker } from './media-editor.mjs';
+import { mountMediaEditor, bindTitleAutofill, populateGenrePicker, populateReleaseFields, readReleaseFields } from './media-editor.mjs';
 import { isOwner, youtubeId, safeImageUrl, isYoutubeSearch, youtubeSearchUrl } from './recommendations-model.mjs';
 import { applyEditorFieldOrder } from './editor-preferences.mjs';
 
@@ -67,6 +67,7 @@ export function createPrivateEditor({ getUser, getItems, getTiers, getPeople, ge
         $('form-error').hidden = true;
         try {
             const values = Object.fromEntries(new FormData(form));
+            const release = readReleaseFields(form, item);
             if (!values.title.trim()) throw new Error('Enter a title.');
             const video = youtubeId(values.trailerUrl);
             if (values.trailerUrl && !video && !isYoutubeSearch(values.trailerUrl)) throw new Error('Use a valid HTTPS YouTube trailer link or search.');
@@ -96,6 +97,7 @@ export function createPrivateEditor({ getUser, getItems, getTiers, getPeople, ge
                 thumb: values.imageUrl || safeImageUrl(scores.omdbPoster) || (video ? `https://i.ytimg.com/vi/${video}/hqdefault.jpg` : ''),
                 imageUrl: values.imageUrl, genre: values.genre.trim(), year: values.year,
                 note: values.note.trim(), rank: Number(values.rank),
+                ...release,
                 watchStatus: values.watchStatus, watchWith: [...selectedPeople].join(', '),
                 imdbScore: scores.imdbScore || 'N/A', rtScore: scores.rtScore || 'N/A', watched,
                 watchedAt: watched ? (item?.watchedAt || Date.now()) : null,
@@ -128,6 +130,7 @@ export function createPrivateEditor({ getUser, getItems, getTiers, getPeople, ge
                 trailerUrl: item?.url || '', imageUrl: item?.imageUrl ?? item?.thumb ?? '', rank: item?.rank || 0 };
             for (const name of ['genre','year','note','watchStatus']) values[name] = item?.[name] || (name === 'watchStatus' ? 'first-watch' : '');
             for (const [name, value] of Object.entries(values)) field(name).value = value ?? '';
+            populateReleaseFields(dialog, item);
             field('watched').checked = !!item?.watched;
             populateGenrePicker(dialog, getItems().map(item => item.genre));
             selectedPeople = new Set((item?.watchWith || '').split(', ').filter(Boolean));

@@ -33,12 +33,14 @@ import {
     filterRecommendations,
 } from './recommendations-model.mjs';
 
-import { mountMediaEditor, bindTitleAutofill, populateGenrePicker } from './media-editor.mjs';
+import { mountMediaEditor, bindTitleAutofill, populateGenrePicker, populateReleaseFields, readReleaseFields } from './media-editor.mjs';
 import { mountDiscoverMobile } from './discover-mobile.mjs';
 import { applyEditorFieldOrder } from './editor-preferences.mjs';
 import { setPosterImage } from './poster-images.mjs';
 import { getMediaMetadata } from './media-metadata.mjs';
 import { mountCsvImport } from './csv-import.mjs';
+import { appendReleaseBadge } from './release-status.mjs';
+import { createTierPager, lastTierPage, TIER_PAGE_SIZE } from './tier-pagination.mjs';
 mountMediaEditor();
 
 const app = initializeApp(firebaseConfig);
@@ -55,6 +57,7 @@ let authResolved = false;
 let items = [];
 let type = 'movie';
 let search = '';
+const tierPages = new Map();
 let editingId = null;
 let editingItem = null;
 let unsubscribe = null;
@@ -66,7 +69,7 @@ const compact = mountDiscoverMobile({
     canEdit: () => isOwner(user),
     addTitle: () => openEditor(),
     editTitle: item => openEditor(item),
-    resetSearch: () => { search = ''; $('search').value = ''; render(); },
+    resetSearch: () => { tierPages.clear(); search = ''; $('search').value = ''; render(); },
 });
 
 const csvImport = mountCsvImport({ db, getUser: () => user, defaultDestination: () => type });
@@ -131,6 +134,7 @@ function card(item) {
     cover.append(open);
     const body = element('div', 'card-body');
     body.append(element('h3', '', item.title));
+    appendReleaseBadge(body, item);
     if (item.year) body.append(element('span', 'card-year', item.year));
     const meta = [item.year, item.genre].filter(Boolean).join(' · ');
     if (meta) body.append(element('p', 'card-meta', meta));
@@ -197,7 +201,24 @@ function render() {
             ),
         );
         const list = element('div', 'tier-items');
-        entries.forEach((item) => list.append(card(item)));
+        const pageKey = `${type}:${tier.id}`;
+        const lastPage = lastTierPage(entries.length);
+        let page = Math.min(tierPages.get(pageKey) ?? 0, lastPage);
+        tierPages.set(pageKey, page);
+
+        function renderPage() {
+            const start = page * TIER_PAGE_SIZE;
+            list.replaceChildren(...entries.slice(start, start + TIER_PAGE_SIZE).map(card));
+            pager.update(page, lastPage);
+        }
+
+        const pager = createTierPager(tier.name, (direction) => {
+            page += direction;
+            tierPages.set(pageKey, page);
+            renderPage();
+        });
+        label.append(pager.element);
+        renderPage();
         if (!entries.length)
             list.append(
                 element(
@@ -305,6 +326,7 @@ function openEditor(item = null) {
     ]) {
         form.elements.namedItem(key).value = initial[key] ?? '';
     }
+    populateReleaseFields(editor, item);
     populateGenrePicker(editor, items.map(item => item.genre));
     const firstField = applyEditorFieldOrder(editor);
     editor.showModal();
@@ -330,8 +352,12 @@ form.addEventListener('submit', async (event) => {
     if (!isOwner(user) || saving) return;
     $('form-error').hidden = true;
     try {
+        const values = new FormData(form);
+        values.delete('notReleased');
+        values.delete('releaseDate');
         const payload = recommendationPayload(
-            Object.fromEntries(new FormData(form)), { requireTrailer: false },
+            { ...Object.fromEntries(values), ...readReleaseFields(form, editingItem) },
+            { requireTrailer: false },
         );
         const duplicate = items.find(item => item.id !== editingId &&
             (payload.trailerUrl ? item.trailerUrl === payload.trailerUrl : item.title.toLowerCase() === payload.title.toLowerCase()));
@@ -402,6 +428,7 @@ $('close-editor').addEventListener('click', () => editor.close());
 $('add-recommendation').addEventListener('click', () => openEditor());
 $('retry').addEventListener('click', subscribe);
 $('search').addEventListener('input', (event) => {
+    tierPages.clear();
     search = event.target.value;
     render();
 });

@@ -8,9 +8,9 @@ import { JSDOM } from 'jsdom';
 
 const root = new URL('../../pages/Watch-Later/', import.meta.url);
 const settle = () => new Promise(resolve => setTimeout(resolve, 30));
-async function setup({ linkFirst, posterFailures = false } = {}) {
+async function setup({ linkFirst, posterFailures = false, manyTitles = false } = {}) {
     const dom = new JSDOM(await readFile(new URL('private.html', root), 'utf8'), {
-        url: 'http://localhost/pages/Watch-Later/private.html' + (posterFailures ? '?posterFailures=1' : ''), runScripts: 'outside-only', pretendToBeVisual: true,
+        url: 'http://localhost/pages/Watch-Later/private.html' + (manyTitles ? '?manyTitles=1' : posterFailures ? '?posterFailures=1' : ''), runScripts: 'outside-only', pretendToBeVisual: true,
     });
     const w = dom.window, $ = id => w.document.getElementById(id), sortables = [], opened = [];
     if (linkFirst !== undefined) w.localStorage.setItem('watchLater_linkFirst', String(linkFirst));
@@ -38,6 +38,7 @@ async function setup({ linkFirst, posterFailures = false } = {}) {
     }
     // Firebase's three imports share one backend, including the write log.
     await load('https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js');
+    await load('release-status.mjs');
     const app = await load('app.js'); await app.evaluate(); await settle();
     return { w, $, sortables, opened, writes: modules.get(new URL('private-fixture.mjs', import.meta.url).href).namespace.writes, close: () => w.close() };
 }
@@ -287,5 +288,62 @@ test('settings persist, add-title saves, bulk import uses existing handlers and 
         assert.equal($('batch-links').value, '');
         $('mobile-import-panel').querySelector('.compact-dismiss').click();
         assert.equal($('input-section').parentElement.className, 'legacy-batch');
+    } finally { app.close(); }
+});
+
+test('Watchlist pages large tiers independently for movies and TV', async () => {
+    const app = await setup({ manyTitles: true });
+    try {
+        const { $, w, writes } = app;
+        const list = $('list-second');
+        const pager = list.parentElement.querySelector('.tier-pagination');
+        assert.equal(list.querySelectorAll('.media-card').length, 30);
+        assert.equal($('list-first').parentElement.querySelector('.tier-pagination').hidden, true);
+        pager.querySelector('[aria-label="Next page"]').click();
+        await settle();
+        assert.ok(list.querySelector('[data-id="movie-extra-30"]'));
+        assert.equal(pager.querySelector('[role="status"]').textContent, '2 / 2');
+
+        $('media-type-switch').querySelector('[data-type="tv"]').click();
+        await settle();
+        assert.equal(list.querySelectorAll('.media-card').length, 30);
+        pager.querySelector('[aria-label="Next page"]').click();
+        await settle();
+        assert.equal(list.querySelectorAll('.media-card').length, 1);
+        assert.ok(list.querySelector('[data-id="tv-extra-30"]'));
+
+        $('search-input').value = 'tv extra 31';
+        $('search-input').dispatchEvent(new w.Event('input'));
+        for (let i = 0; i < 30 && !pager.hidden; i++) await settle();
+        assert.equal(pager.hidden, true);
+        assert.ok(list.querySelector('[data-id="tv-extra-30"]'));
+        assert.equal(writes.length, 0);
+    } finally { app.close(); }
+});
+
+test('Watchlist saves an unreleased title without a date and clears the tag when edited', async () => {
+    const app = await setup();
+    try {
+        const { $, w, writes } = app;
+        $('open-add-title').click();
+        const form = $('recommendation-form');
+        assert.equal($('editor-release-date').hidden, true);
+        form.elements.title.value = 'Upcoming private title';
+        form.elements.notReleased.click();
+        assert.equal($('editor-release-date').hidden, false);
+        form.dispatchEvent(new w.Event('submit', { cancelable: true }));
+        for (let i = 0; i < 30 && !w.document.querySelector('.release-badge'); i++) await settle();
+        const badge = w.document.querySelector('.release-badge');
+        assert.equal(badge?.textContent, 'Not Released Yet');
+        assert.equal(writes[0].payload.releaseDate, '');
+
+        w.openEditModal(badge.closest('.media-card').dataset.id);
+        assert.equal(form.elements.notReleased.checked, true);
+        form.elements.notReleased.click();
+        assert.equal($('editor-release-date').hidden, true);
+        form.dispatchEvent(new w.Event('submit', { cancelable: true }));
+        for (let i = 0; i < 30 && w.document.querySelector('.release-badge'); i++) await settle();
+        assert.equal(writes[1].payload.notReleased, false);
+        assert.equal(w.document.querySelector('.release-badge'), null);
     } finally { app.close(); }
 });

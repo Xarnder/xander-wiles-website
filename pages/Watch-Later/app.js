@@ -9,6 +9,8 @@ import { cleanTitle, getVideoData } from './youtube-title.mjs';
 import { mountCompactMobile } from './compact-mobile.mjs';
 import { POSTER_PLACEHOLDER, setPosterImage } from './poster-images.mjs';
 import { getMediaMetadata } from './media-metadata.mjs';
+import { appendReleaseBadge, releaseFields } from './release-status.mjs';
+import { createTierPager, lastTierPage, TIER_PAGE_SIZE } from './tier-pagination.mjs';
 import { mountCsvImport } from './csv-import.mjs';
 
 
@@ -291,6 +293,9 @@ let sortables = []; // Store SortableJS instances
 let tierSortable = null; // Store SortableJS instance for tiers
 let selectedCardIds = new Set(); // Track selected cards for multi-select
 
+const tierPages = new Map();
+const tierPagers = new Map();
+let previousTierFilters;
 let cachedWatches = []; // Store raw watch data
 let typeFilter = 'movie';
 let watchStatusFilter = 'all'; // all, first-watch, rewatch
@@ -1216,6 +1221,8 @@ onAuthStateChanged(auth, async (user) => {
     privateSubscriptions.forEach(unsubscribe => unsubscribe());
     privateSubscriptions = [];
     cachedWatches = [];
+    tierPages.clear();
+    tierPagers.clear();
     userTiers = [];
     userPeople = [];
     selectedPeople.clear();
@@ -1853,26 +1860,46 @@ function renderAllCards() {
                 : (b.timestamp || 0) - (a.timestamp || 0)));
     }
 
+    const tierFilters = JSON.stringify([watchStatusFilter, watchedFilter, searchQuery, [...peopleFilters], [...genreFilters]]);
+    if (tierFilters !== previousTierFilters) {
+        tierPages.clear();
+        previousTierFilters = tierFilters;
+    }
+
+    const watchesByTier = new Map(userTiers.map(tier => [tier.id, []]));
+    const firstTier = userTiers[0]?.id;
+    for (const watch of filtered) {
+        const tierId = watchesByTier.has(watch.tier) ? watch.tier : firstTier;
+        watchesByTier.get(tierId)?.push(watch);
+    }
+
+    const pageEntries = [];
+    for (const [tierId, entries] of watchesByTier) {
+        const key = `${typeFilter}:${tierId}`;
+        const lastPage = lastTierPage(entries.length);
+        const page = Math.max(0, Math.min(tierPages.get(key) ?? 0, lastPage));
+        tierPages.set(key, page);
+        const start = page * TIER_PAGE_SIZE;
+        for (const watch of entries.slice(start, start + TIER_PAGE_SIZE)) {
+            pageEntries.push({ tierId, watch });
+        }
+    }
+
     let index = 0;
     const CHUNK_SIZE = 50;
 
     const fragments = {};
     userTiers.forEach(tier => fragments[tier.id] = document.createDocumentFragment());
-    fragments['default'] = document.createDocumentFragment();
 
     function renderChunk() {
-        const end = Math.min(index + CHUNK_SIZE, filtered.length);
+        const end = Math.min(index + CHUNK_SIZE, pageEntries.length);
         for (; index < end; index++) {
-            const watch = filtered[index];
-            const card = renderCard(watch.id, watch, false); // Do not append automatically
-            if (card) {
-                let tierId = watch.tier;
-                if (!fragments[tierId]) tierId = (userTiers.length > 0 ? userTiers[0].id : 'default');
-                if (fragments[tierId]) fragments[tierId].appendChild(card);
-            }
+            const { tierId, watch } = pageEntries[index];
+            const card = renderCard(watch.id, watch, false);
+            if (card) fragments[tierId].appendChild(card);
         }
 
-        if (index < filtered.length) {
+        if (index < pageEntries.length) {
             currentRenderId = requestAnimationFrame(renderChunk);
         } else {
             currentRenderId = null;
@@ -1893,8 +1920,8 @@ function renderAllCards() {
             const isFiltered = filtered.length !== watchesOfType.length;
 
             userTiers.forEach(tier => {
-                const totalInTier = watchesOfType.filter(w => w.tier === tier.id).length;
-                const filteredInTier = filtered.filter(w => w.tier === tier.id).length;
+                const totalInTier = watchesOfType.filter(w => (watchesByTier.has(w.tier) ? w.tier : firstTier) === tier.id).length;
+                const filteredInTier = watchesByTier.get(tier.id).length;
 
                 const tierDiv = document.querySelector(`.tier[data-tier="${tier.id}"]`);
                 if (tierDiv) {
@@ -1902,10 +1929,9 @@ function renderAllCards() {
                     if (label) {
                         // Keep the tier name but add the count
                         const countText = isFiltered ? `${filteredInTier}/${totalInTier}` : `${totalInTier}`;
-                        label.innerHTML = `
-                            <span class="tier-name">${tier.name}</span>
-                            <span class="tier-count">(${countText})</span>
-                        `;
+                        label.querySelector('.tier-count').textContent = `(${countText})`;
+                        const page = tierPages.get(`${typeFilter}:${tier.id}`);
+                        tierPagers.get(tier.id).update(page, lastTierPage(filteredInTier));
                     }
                 }
             });
@@ -1949,6 +1975,7 @@ function renderTiers() {
     sortables = [];
 
     tierContainer.innerHTML = "";
+    tierPagers.clear();
     const usedTierColors = new Set();
     userTiers.forEach((tier, index) => {
         const tierDiv = document.createElement('div');
@@ -1966,9 +1993,17 @@ function renderTiers() {
             ? accent : `color-mix(in srgb, ${accent} 40%, #ffffff)`);
 
         tierDiv.innerHTML = `
-            <div class="tier-label" style="--private-tier-color:${bgColor}; --private-tier-text:${textColor};"><span class="tier-name">${tier.name}</span></div>
+            <div class="tier-label" style="--private-tier-color:${bgColor}; --private-tier-text:${textColor};"><span class="tier-name">${tier.name}</span><span class="tier-count"></span></div>
             <div class="tier-list" id="list-${tier.id}"></div>
         `;
+        const pager = createTierPager(tier.name, (direction) => {
+            const key = `${typeFilter}:${tier.id}`;
+            tierPages.set(key, (tierPages.get(key) ?? 0) + direction);
+            renderAllCards();
+        });
+        pager.update(0, 0);
+        tierPagers.set(tier.id, pager);
+        tierDiv.querySelector('.tier-label').append(pager.element);
         tierContainer.appendChild(tierDiv);
 
         // Init Sortable for this new list
@@ -1983,6 +2018,8 @@ function initTierSortable() {
 
     tierSortable = new Sortable(tierContainer, {
         animation: 150,
+        filter: '.tier-pagination',
+        preventOnFilter: false,
         handle: '.tier-label', // Allow dragging by the label
         disabled: appMode !== 'reorder-tiers',
         onEnd: async () => {
@@ -2232,6 +2269,7 @@ function renderCard(id, data, autoAppend = true) {
         </div>
     `;
     card.querySelector('.card-title').textContent = displayTitle;
+    appendReleaseBadge(card.querySelector('.card-info'), data);
     card.querySelector('.card-secondary-meta p').textContent = data.watchWith ? 'With: ' + data.watchWith : 'Solo';
     card.querySelector('.card-genre').textContent = data.genre || '';
     card.querySelector('.copy-link-btn').onclick = event => { event.stopPropagation(); window.copyToClipboard(youtubeSearchUrl(data)); };
@@ -2628,6 +2666,7 @@ function exportJSON() {
                     watchWith: w.watchWith || "",
                     watched: !!w.watched,
                     watchedAt: w.watchedAt || null,
+                    ...(w.notReleased === true ? releaseFields(true, w.releaseDate) : {}),
                     timestamp: w.timestamp || Date.now(),
                     tierName: tierObj ? tierObj.name : "C"
                 };
@@ -2904,6 +2943,7 @@ async function executeRestore(data) {
                 watched: !!w.watched,
                 watchedAt: w.watchedAt || null,
                 timestamp: w.timestamp || Date.now(),
+                ...(w.notReleased === true ? releaseFields(true, w.releaseDate) : {}),
                 tier: resolvedTierId
             };
 

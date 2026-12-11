@@ -43,6 +43,16 @@ if (new URLSearchParams(window.location.search).has('posterFailures')) {
     });
     Object.assign(records.publicRecommendations.find(item => item.type === 'tv'), { imageUrl: '', trailerUrl: '' });
 }
+if (new URLSearchParams(window.location.search).has('manyTitles')) {
+    for (const type of ['movie', 'tv']) {
+        for (let rank = 0; rank < 31; rank++) {
+            records.watches.push({
+                ...records.watches[0], tier: 'second', id: `${type}-extra-${rank}`,
+                movieTitle: `${type} extra ${rank + 1}`, type, rank,
+            });
+        }
+    }
+}
 [...records.tiers, ...records.people, ...records.watches].forEach(record => { record.uid = owner.uid; });
 const listeners = new Map();
 const snapshot = ref => {

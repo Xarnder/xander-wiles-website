@@ -128,7 +128,7 @@ async function setup(initialUser = null, fetchTitle) {
     const module = new vm.SourceTextModule(source, { context });
     const cache = new Map();
     await module.link(async function link(specifier) {
-        if (['./media-editor.mjs', './discover-mobile.mjs', './compact-mobile.mjs', './editor-preferences.mjs', './poster-images.mjs', './csv-import.mjs', './csv-import-model.mjs', './media-metadata.mjs'].includes(specifier)) {
+        if (['./media-editor.mjs', './discover-mobile.mjs', './compact-mobile.mjs', './editor-preferences.mjs', './poster-images.mjs', './csv-import.mjs', './csv-import-model.mjs', './media-metadata.mjs', './tier-pagination.mjs', './release-status.mjs'].includes(specifier)) {
             if (!cache.has(specifier)) {
                 // Cache before yielding so concurrent imports share the same preference state.
                 const shared = new vm.SourceTextModule(readFileSync(new URL(specifier, root), 'utf8'), { context });
@@ -663,5 +663,73 @@ test('a title without a YouTube link finds its poster and remains editable', asy
         form.elements.tier.value = 'B';
         form.dispatchEvent(new w.Event('submit', { cancelable: true })); await tick();
         assert.equal(app.writes[1].payload.tier, 'B');
+    } finally { app.close(); }
+});
+
+test('Discover pages each tier and searches across all pages', async () => {
+    const app = await setup();
+    try {
+        const { $, w } = app;
+        const records = ['movie', 'tv'].flatMap(type =>
+            Array.from({ length: 31 }, (_, i) => ({
+                ...sample(`${type}-${i}`, `${type} pick ${i + 1}`, type),
+                rank: i,
+            })),
+        );
+        app.seed([...records, sample('other-tier', 'Other tier', 'movie', 'A')]);
+        const tier = id => $('tier-board').querySelector(`[data-tier="${id}"]`);
+        const arrow = label => tier('S').querySelector(`[aria-label="${label} page"]`);
+        const count = () => tier('S').querySelectorAll('.recommendation-card').length;
+        assert.equal(count(), 30);
+        assert.equal(tier('A').querySelector('.tier-pagination').hidden, true);
+        arrow('Next').click();
+        assert.equal(count(), 1);
+        assert.match(tier('S').textContent, /movie pick 31/);
+        assert.equal(arrow('Next').getAttribute('aria-disabled'), 'true');
+        arrow('Previous').click();
+        assert.equal(count(), 30);
+        $('media-type-switch').querySelector('[data-type="tv"]').click();
+        assert.equal(count(), 30);
+        arrow('Next').click();
+        assert.match(tier('S').textContent, /tv pick 31/);
+        $('search').value = 'tv pick 31';
+        $('search').dispatchEvent(new w.Event('input'));
+        assert.equal(count(), 1);
+        assert.equal(tier('S').querySelector('.tier-pagination').hidden, true);
+    } finally { app.close(); }
+});
+
+test('Discover saves a release date and removes the tag at local midnight while open', async () => {
+    const app = await setup({ uid: 'owner', email: model.OWNER_EMAIL, emailVerified: true });
+    try {
+        const { $, w } = app;
+        let now = new Date(2040, 0, 1, 23, 59);
+        const DateClass = w.Date;
+        w.Date = class extends DateClass {
+            constructor(...args) { super(...(args.length ? args : [now.getTime()])); }
+        };
+        const originalTimeout = w.setTimeout.bind(w);
+        let midnight;
+        w.setTimeout = (callback, delay, ...args) => {
+            if (delay === 60_000) { midnight = callback; return 0; }
+            return originalTimeout(callback, delay, ...args);
+        };
+
+        $('add-recommendation').click();
+        const form = $('recommendation-form');
+        assert.equal($('editor-release-date').hidden, true);
+        form.elements.title.value = 'Upcoming public title';
+        form.elements.notReleased.click();
+        assert.equal($('editor-release-date').hidden, false);
+        form.elements.releaseDate.value = '2040-01-02';
+        form.dispatchEvent(new w.Event('submit', { cancelable: true }));
+        await waitFor(() => !!w.document.querySelector('.release-badge'));
+        assert.equal(app.writes[0].payload.notReleased, true);
+        assert.equal(app.writes[0].payload.releaseDate, '2040-01-02');
+        assert.equal(w.document.querySelector('.release-badge').textContent, 'Not Released Yet');
+        now = new Date(2040, 0, 2);
+        midnight();
+        assert.equal(w.document.querySelector('.release-badge'), null);
+        assert.equal(app.writes.length, 1);
     } finally { app.close(); }
 });

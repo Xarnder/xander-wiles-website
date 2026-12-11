@@ -138,3 +138,15 @@ test('landing follows restored authentication while explicit public navigation r
         assert.equal(watchLaterRedirect({ user, page: 'private' }), '/pages/Watch-Later/');
     }
 });
+
+test('unreleased titles lose their tag on the local release date', async () => {
+    const { isUnreleased, releaseFields } = await import('../../pages/Watch-Later/release-status.mjs');
+    const scheduled = releaseFields(true, '2032-02-29');
+    assert.equal(isUnreleased(scheduled, new Date(2032, 1, 28, 23, 59)), true);
+    assert.equal(isUnreleased(scheduled, new Date(2032, 1, 29)), false);
+    assert.equal(isUnreleased(scheduled, new Date(2032, 2, 1)), false);
+    assert.equal(isUnreleased(releaseFields(true), new Date(2032, 2, 1)), true);
+    assert.equal(isUnreleased({}), false);
+    assert.deepEqual(releaseFields(false, '2032-02-29'), { notReleased: false, releaseDate: '' });
+    assert.throws(() => releaseFields(true, '2031-02-29'), /valid release date/);
+});

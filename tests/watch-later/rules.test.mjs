@@ -225,3 +225,13 @@ test('schema rejects private fields, unsafe links, invalid tiers and timestamp c
         setDoc(doc(db, 'unrecognized', 'record'), { uid: 'owner' }),
     );
 });
+
+test('only the owner can write valid optional public release fields', async () => {
+    const ref = doc(owner(), 'publicRecommendations', 'upcoming');
+    const upcoming = { ...pick(), notReleased: true, releaseDate: '2040-01-02' };
+    await assertFails(setDoc(doc(visitor(), 'publicRecommendations', 'upcoming'), upcoming));
+    await assertSucceeds(setDoc(ref, upcoming));
+    await assertFails(updateDoc(ref, { releaseDate: 'January 2', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(ref, { notReleased: false, updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(ref, { notReleased: false, releaseDate: '', updatedAt: serverTimestamp() }));
+});

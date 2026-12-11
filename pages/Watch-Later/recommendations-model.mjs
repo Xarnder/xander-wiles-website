@@ -1,3 +1,5 @@
+import { releaseFields } from './release-status.mjs';
+
 export const OWNER_EMAIL = 'xanderwiles@gmail.com';
 export const PUBLIC_COLLECTION = 'publicRecommendations';
 export const TIERS = [
@@ -120,6 +122,7 @@ export function recommendationPayload(input, { requireTrailer = true } = {}) {
         year,
         rank,
         imageUrl: safeImageUrl(imageUrl),
+        ...(typeof input.notReleased === 'boolean' ? releaseFields(input.notReleased, input.releaseDate) : {}),
         trailerUrl: youtubeId(trailerUrl)
             ? `https://www.youtube.com/watch?v=${youtubeId(trailerUrl)}`
             : '',
