@@ -1263,14 +1263,15 @@ async function init() {
   selectionBox.visible = false;
   pivot = new THREE.AxesHelper(0.3); pivot.visible = false;
   pivot.material.depthTest = false; pivot.renderOrder = 100;
-  scene.add(selectionBox, pivot);
+  const editorOverlays = new THREE.Group();
+  scene.add(editorOverlays);
   transform = new TransformControls(camera, renderer.domElement);
   transform.setSize(1);
   const transformHelper = transform.getHelper();
   transformHelper.traverse(handle => {
     if (handle.isMesh && handle.name === 'XYZ') handle.material.opacity = 1;
   });
-  scene.add(transformHelper);
+  editorOverlays.add(selectionBox, pivot, transformHelper);
   transform.addEventListener('dragging-changed', event => {
     orbit.enabled = !event.value && !state.walk;
     if (event.value && state.selected) {
@@ -1304,7 +1305,7 @@ async function init() {
     orbit.target.copy(camera.position).addScaledVector(direction, 2);
     leaveWalk();
   });
-  graphics = setupGraphics({ renderer, scene, camera, orbit, sun: shadow, ambient, roomEnvironment: environmentTarget.texture, notify,
+  graphics = setupGraphics({ renderer, scene, camera, orbit, sun: shadow, ambient, editorOverlays, roomEnvironment: environmentTarget.texture, notify,
     resetView: frameScene, refreshLighting: updateSceneBounds });
   resizeObserver = new ResizeObserver(() => {
     const { width, height } = container.getBoundingClientRect();

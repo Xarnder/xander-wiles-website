@@ -75,7 +75,7 @@ function gradeCityPanorama(image, grade) {
 
 // The stock AO passes treat a leaf card as a solid polygon in their
 // normal/depth buffer. Use the same alpha cutout as the color pass.
-function useCutoutNormals(pass) {
+function useCutoutNormals(pass, editorOverlays) {
   const masks = new Map();
   if (pass.blendMaterial) {
     // Thin foliage still picks up overly strong cavity shading at close
@@ -122,11 +122,14 @@ function useCutoutNormals(pass) {
     const originalAlpha = renderer.getClearAlpha();
     const originalAutoClear = renderer.autoClear;
     const shadowAutoUpdate = renderer.shadowMap.autoUpdate;
+    const overlaysVisible = editorOverlays.visible;
     const materials = [];
     try {
       renderer.setRenderTarget(target);
       renderer.autoClear = false;
       renderer.shadowMap.autoUpdate = false;
+      // TransformControls needs its original materials during matrix updates.
+      editorOverlays.visible = false;
       renderer.setClearColor(clearColor, clearAlpha);
       renderer.clear();
       this.scene.traverseVisible(object => {
@@ -138,6 +141,7 @@ function useCutoutNormals(pass) {
       renderer.render(this.scene, this.camera);
     } finally {
       for (const [object, source] of materials) object.material = source;
+      editorOverlays.visible = overlaysVisible;
       renderer.shadowMap.autoUpdate = shadowAutoUpdate;
       renderer.autoClear = originalAutoClear;
       renderer.setClearColor(originalColor, originalAlpha);
@@ -151,7 +155,7 @@ function useCutoutNormals(pass) {
   return pass;
 }
 
-export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, roomEnvironment, notify, resetView, refreshLighting }) {
+export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, editorOverlays, roomEnvironment, notify, resetView, refreshLighting }) {
   function slider(id, apply, unit = '') {
     $(id).addEventListener('input', () => {
       $(id + '-value').value = $(id).value + unit;
@@ -318,15 +322,15 @@ export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, ro
     composer.setPixelRatio(1);
     const { x: width, y: height } = renderer.getSize(new THREE.Vector2());
     if ($('ssr').checked) {
-      ssr = new MaterialReflectionPass({ renderer, scene, camera, width, height });
+      ssr = new MaterialReflectionPass({ renderer, scene, camera, width, height, editorOverlays });
       composer.addPass(ssr);
     } else composer.addPass(new RenderPass(scene, camera));
     if ($('ssao').checked) {
-      ssao = useCutoutNormals(new SSAOPass(scene, camera, width, height));
+      ssao = useCutoutNormals(new SSAOPass(scene, camera, width, height), editorOverlays);
       ssao.kernelRadius = 16;
       composer.addPass(ssao);
     }
-    if ($('gtao').checked) composer.addPass(useCutoutNormals(new GTAOPass(scene, camera, width, height)));
+    if ($('gtao').checked) composer.addPass(useCutoutNormals(new GTAOPass(scene, camera, width, height), editorOverlays));
     composer.addPass(new OutputPass());
     projection.elements.fill(0);
   }

@@ -399,18 +399,35 @@ for (const inputFile of files) {
       buildPrimitive(p, 'Kitchen worktop | granite', indexAccessor(slab)),
     ];
   });
+  const meshIndex = doc.meshes.push({ primitives }) - 1;
+  let translation = scenePosition;
+  let pivotMode = node.extras.batch_glb.pivotMode;
+  let content = { mesh: meshIndex };
+  if (file === 'flat-11' && scenePosition.every(value => value === 0)) {
+    const positions = mesh.primitives.map(p => input.accessors[p.attributes.POSITION]);
+    const low = [0, 1, 2].map(axis => Math.min(...positions.map(a => a.min[axis])));
+    const high = [0, 1, 2].map(axis => Math.max(...positions.map(a => a.max[axis])));
+    // Keep authored pivots on the object, including hinge pivots. Recenter only
+    // exports anchored to the apartment origin well away from their geometry.
+    if (Math.hypot(...low.map((value, axis) => Math.max(value, -high[axis], 0))) > 0.2) {
+      translation = low.map((value, axis) => (value + high[axis]) / 2);
+      pivotMode = 'GEOMETRY';
+      const child = doc.nodes.push({ mesh: meshIndex, translation: translation.map(value => -value) }) - 1;
+      content = { children: [child] };
+    }
+  }
   const idx =
     doc.nodes.push({
       name: objectName,
-      translation: scenePosition,
-      mesh: doc.meshes.push({ primitives }) - 1,
+      translation,
+      ...content,
       extras: {
         apartment_tour: {
           schemaVersion: 1,
           kind: 'object',
           objectName,
           visible: true,
-          pivotMode: node.extras.batch_glb.pivotMode,
+          pivotMode,
           exteriorGround: input.materials?.every((m) => m.name === 'Xander Outside Ground') ?? false,
         },
       },

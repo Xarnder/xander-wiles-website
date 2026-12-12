@@ -41,8 +41,9 @@ function createReflectionMask(source) {
 }
 
 export class MaterialReflectionPass extends SSRPass {
-  constructor(options) {
+  constructor({ editorOverlays, ...options }) {
     super({ ...options, selects: [] });
+    this.editorOverlays = editorOverlays;
     this.masks = new Map();
     this.ssrMaterial.fragmentShader = this.ssrMaterial.fragmentShader
       .replace('float metalness=texture2D(tMetalness,vUv).r;', `
@@ -77,11 +78,13 @@ export class MaterialReflectionPass extends SSRPass {
     const clearColor = renderer.getClearColor(new Color());
     const clearAlpha = renderer.getClearAlpha();
     const shadowAutoUpdate = renderer.shadowMap.autoUpdate;
+    const overlaysVisible = this.editorOverlays.visible;
     const originalMaterials = [];
     try {
       scene.background = null;
       renderer.autoClear = false;
       renderer.shadowMap.autoUpdate = false;
+      this.editorOverlays.visible = false;
       renderer.setRenderTarget(target);
       renderer.setClearColor(0x000000, 0);
       renderer.clear();
@@ -96,6 +99,7 @@ export class MaterialReflectionPass extends SSRPass {
       renderer.render(scene, this.camera);
     } finally {
       for (const [object, material] of originalMaterials) object.material = material;
+      this.editorOverlays.visible = overlaysVisible;
       scene.background = background;
       renderer.shadowMap.autoUpdate = shadowAutoUpdate;
       renderer.autoClear = autoClear;
