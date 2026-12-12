@@ -156,6 +156,33 @@
 .quiet:hover {
   background:var(--raised);
   color:var(--ink)}
+.scene-tabs {
+  flex-shrink:0;
+  display:flex;
+  gap:6px;
+  padding:6px clamp(12px,3vw,28px);
+  background:var(--well);
+  border-bottom:1px solid var(--line);
+}
+.scene-tabs button {
+  min-height:34px;
+  padding:5px 12px;
+  border:1px solid transparent;
+  border-radius:7px;
+  background:transparent;
+  color:var(--muted);
+  font-size:.83rem;
+  font-weight:600;
+}
+.scene-tabs button:hover {
+  background:var(--hover);
+  color:var(--ink);
+}
+.scene-tabs button[aria-pressed=true] {
+  background:var(--accent);
+  border-color:var(--edge);
+  color:var(--ink);
+}
 .workspace {
   display:flex;
   min-height:0;

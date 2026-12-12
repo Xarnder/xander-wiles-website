@@ -43,6 +43,11 @@
       </div>
     </header>
 
+    <div class="scene-tabs" role="group" aria-label="Choose a scene">
+      <button type="button" data-tour-scene="small-house" aria-pressed="true">Small House Version 3</button>
+      <button type="button" data-tour-scene="flat-11" aria-pressed="false">Flat 11</button>
+    </div>
+
     <div class="workspace">
       <aside id="sidebar" class="sidebar" aria-label="Scene objects" hidden>
         <div class="sidebar-heading"><div><span class="eyebrow">YOUR SCENE</span><h2 id="scene-title">Small House Version 3</h2></div><span id="asset-count" class="count">0</span><button id="sidebar-close" class="icon-button" type="button" aria-label="Close objects">×</button></div>
@@ -121,6 +126,7 @@
                   <option value="dusk">Dusk</option>
                   <option value="twilight">Twilight</option>
                   <option value="night">Night</option>
+                  <option value="studio">Studio</option>
                   <option value="custom" disabled>Custom</option>
                 </select>
               </label>
@@ -259,6 +265,11 @@
       <p id="catalogue-status" class="catalogue-status" role="status" aria-live="polite" hidden></p><button id="catalogue-retry" class="button subtle" type="button" hidden>Try again</button>
       <div class="catalogue-scroll"><ul id="catalogue-items" class="catalogue-items" aria-label="Available furniture"></ul><p id="catalogue-empty" class="catalogue-empty" hidden>No furniture matches. Try another search or category.</p></div>
       <p class="catalogue-footer">Add as many copies as you like. Each piece stays separate in your saved GLB.</p>
+    </dialog>
+    <dialog id="switch-scene-dialog" aria-labelledby="switch-scene-title">
+      <h2 id="switch-scene-title">Switch scenes?</h2>
+      <p>Switching replaces the current layout. Save your scene first if you want to keep your edits.</p>
+      <div class="export-actions"><button id="cancel-switch-scene" class="button quiet" type="button" autofocus>Cancel</button><button id="confirm-switch-scene" class="button primary" type="button">Switch scene</button></div>
     </dialog>
     <dialog id="new-scene-dialog" aria-labelledby="new-scene-title">
       <h2 id="new-scene-title">Start a new scene?</h2><p>This clears the current layout and opens a blank drawing grid. Save your scene first if you want to keep it.</p>

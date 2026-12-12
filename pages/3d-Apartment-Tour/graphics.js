@@ -22,6 +22,10 @@ const citySunDirection = new THREE.Vector3(
 ).applyEuler(new THREE.Euler(cityPitch, cityYaw, 0, 'YXZ'));
 const dayDirection = new THREE.Vector3(0.55, 0.8, 0.35).normalize();
 const lightingPresets = {
+  studio: {
+    direction: dayDirection, sky: 0xf5f6ff, ground: 0xb9b5ae, sunColor: 0xfff5e9,
+    sun: 2, ambient: 1.3, environment: 0.85, background: 1, exposure: 1.1,
+  },
   day: {
     direction: dayDirection, sky: 0xe1ebff, ground: 0xa8a18f, sunColor: 0xfff0db,
     sun: 1.2, ambient: 1.4, environment: 0.85, background: 0.95, exposure: 1.1,
@@ -147,7 +151,7 @@ function useCutoutNormals(pass) {
   return pass;
 }
 
-export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, notify, resetView, refreshLighting }) {
+export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, roomEnvironment, notify, resetView, refreshLighting }) {
   function slider(id, apply, unit = '') {
     $(id).addEventListener('input', () => {
       $(id + '-value').value = $(id).value + unit;
@@ -182,10 +186,10 @@ export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, no
   }
   function setEnvironment(texture, presetName = 'custom') {
     const preset = lightingPresets[presetName];
-    const city = preset && presetName !== 'day';
+    const city = preset && presetName !== 'day' && presetName !== 'studio';
     scene.environment = texture;
-    scene.background = texture;
-    scene.backgroundRotation.set(city ? cityPitch : 0, city ? cityYaw : preset ? -2.15 : 0, 0);
+    scene.background = presetName === 'studio' ? new THREE.Color(0x343840) : texture;
+    scene.backgroundRotation.set(city ? cityPitch : 0, city ? cityYaw : presetName === 'day' ? -2.15 : 0, 0);
     scene.environmentRotation.copy(scene.backgroundRotation);
     scene.backgroundIntensity = preset?.background ?? 1;
     activeLighting = preset ?? null;
@@ -202,18 +206,22 @@ export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, no
     if (!preset) return;
     const generation = ++environmentGeneration;
     try {
-      const base = name === 'day' ? 'day' : 'golden';
-      if (!presetTextures.has(base)) {
-        const texture = base === 'day'
-          ? preparePanorama(await new RGBELoader().loadAsync(dayPanorama.href), THREE.LinearSRGBColorSpace)
-          : preparePanorama(await new THREE.TextureLoader().loadAsync(cityPanorama.href), THREE.SRGBColorSpace);
-        if (generation !== environmentGeneration) { texture.dispose(); return; }
-        presetTextures.set(base, texture);
+      const base = name === 'day' || name === 'studio' ? name : 'golden';
+      if (base === 'studio') {
+        setEnvironment(roomEnvironment, name);
+      } else {
+        if (!presetTextures.has(base)) {
+          const texture = base === 'day'
+            ? preparePanorama(await new RGBELoader().loadAsync(dayPanorama.href), THREE.LinearSRGBColorSpace)
+            : preparePanorama(await new THREE.TextureLoader().loadAsync(cityPanorama.href), THREE.SRGBColorSpace);
+          if (generation !== environmentGeneration) { texture.dispose(); return; }
+          presetTextures.set(base, texture);
+        }
+        if (!presetTextures.has(name)) {
+          presetTextures.set(name, gradeCityPanorama(presetTextures.get(base).image, preset.grade));
+        }
+        setEnvironment(presetTextures.get(name), name);
       }
-      if (!presetTextures.has(name)) {
-        presetTextures.set(name, gradeCityPanorama(presetTextures.get(base).image, preset.grade));
-      }
-      setEnvironment(presetTextures.get(name), name);
       uploadedEnvironment?.dispose();
       uploadedEnvironment = null;
       $('env-file').value = '';

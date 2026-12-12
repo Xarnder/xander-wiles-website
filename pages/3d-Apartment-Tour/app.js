@@ -22,7 +22,14 @@ const transformModes = {
   scale: { property: 'scale', label: 'Scale · 1 = original size', step: '0.01', help: 'Drag a colored box to scale one axis. Drag the white center up or right to scale evenly.' },
   rotate: { property: 'rotation', label: 'Rotation · degrees', step: '1', help: 'Drag a colored ring to rotate around that axis at the object’s own pivot.' },
 };
-const state = { assets: [], selected: null, isDemo: true, busy: false, exporting: false, generation: 0, transform: 'translate', editing: false, fullscreen: false, walk: false, dragLook: false };
+const builtInScenes = {
+  'small-house': { title: 'Small House Version 3', file: 'small-house.glb', garden: 'garden.glb', lighting: 'golden' },
+  'flat-11': { title: 'Flat 11', file: 'flat-11.glb', lighting: 'studio' },
+};
+const defaultSceneId = 'small-house';
+const sceneButtons = document.querySelectorAll('[data-tour-scene]');
+const state = { assets: [], selected: null, sceneId: defaultSceneId, isDemo: true, removedObject: false, busy: false, exporting: false, generation: 0, transform: 'translate', editing: false, fullscreen: false, walk: false, dragLook: false };
+let pendingSceneId = null;
 let renderer, scene, camera, orbit, transform, walk, bounds, shadow, grid, ground, selectionBox, pivot;
 let gardenCamera = false;
 let resizeObserver, frameRequest, toastTimer, lastTime = 0;
@@ -156,7 +163,10 @@ function removeAsset(asset, update = true) {
   editHistory.forget(asset.root);
   detachAsset(asset);
   releaseAsset(asset);
-  if (update) { updateSceneBounds(); renderList(); updateSceneUI(); }
+  if (update) {
+    state.removedObject = true;
+    updateSceneBounds(); renderList(); updateSceneUI();
+  }
 }
 
 function detachAsset(asset) {
@@ -253,6 +263,8 @@ function clearScene(cancelLoading = true) {
   selectAsset(null);
   for (const asset of [...state.assets]) removeAsset(asset, false);
   state.isDemo = false;
+  state.sceneId = null;
+  state.removedObject = false;
   constructionCounts.wall = constructionCounts.floor = 0;
   updateSceneBounds();
   renderList();
@@ -263,9 +275,14 @@ function updateSceneUI() {
   updateHistoryUI();
   $('save-scene').disabled = $('open-screenshot').disabled = !state.assets.length || state.busy || state.exporting;
   $('asset-count').textContent = state.assets.length;
-  $('scene-title').textContent = state.isDemo ? 'Small House Version 3' : 'My apartment';
-  $('scene-badge').textContent = state.isDemo ? 'SMALL HOUSE VERSION 3' : `${state.assets.length} OBJECT${state.assets.length === 1 ? '' : 'S'} · YOUR APARTMENT`;
-  $('scene-description').textContent = state.isDemo ? 'A space to explore. Bring your own next.' : 'Separate models. One complete space.';
+  const sceneTitle = builtInScenes[state.sceneId]?.title;
+  $('scene-title').textContent = sceneTitle ?? 'My apartment';
+  $('scene-badge').textContent = sceneTitle?.toUpperCase() ?? `${state.assets.length} OBJECT${state.assets.length === 1 ? '' : 'S'} · YOUR APARTMENT`;
+  $('scene-description').textContent = sceneTitle ? 'A space to explore. Bring your own next.' : 'Separate models. One complete space.';
+  for (const button of sceneButtons) {
+    button.setAttribute('aria-pressed', String(state.sceneId === button.dataset.tourScene));
+    button.disabled = state.busy || state.exporting || Boolean(transform?.dragging);
+  }
   $('empty-state').hidden = state.assets.length > 0 || state.busy || drawing?.active;
   $('new-scene').disabled = $('build-button').disabled = state.busy || state.exporting || Boolean(transform?.dragging);
   $('furniture-button').disabled = state.busy || state.exporting || Boolean(transform?.dragging);
@@ -494,9 +511,10 @@ function frameBounds(box, top = false, terraceBounds = null) {
   const frameBoxes = terraceBounds ? [box, terraceBounds] : [box];
   const center = (terraceBounds ? box.clone().union(terraceBounds) : box).getCenter(new THREE.Vector3());
   const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
-  const direction = top ? new THREE.Vector3(0, 1, 0.0001)
-    : terraceBounds ? new THREE.Vector3(-0.51, 0.66, 1.30)
-    : new THREE.Vector3(0.82, 0.92, 1.1);
+  let direction = new THREE.Vector3(0.82, 0.92, 1.1);
+  if (top) direction.set(0, 1, 0.0001);
+  else if (terraceBounds) direction.set(-0.51, 0.66, 1.30);
+  else if (state.sceneId === 'flat-11') direction.set(-0.50, 1.28, 0.88);
   direction.normalize();
   const right = new THREE.Vector3().crossVectors(camera.up, direction).normalize();
   const up = new THREE.Vector3().crossVectors(direction, right).normalize();
@@ -590,43 +608,51 @@ async function importFiles(input) {
   notify(`${loaded} model${loaded === 1 ? '' : 's'} imported${skipped ? ` · ${skipped} already loaded` : ''}${errors.length ? ` · ${errors.length} failed` : ''}`, Boolean(errors.length));
 }
 
-async function loadDemo() {
+async function loadBuiltInScene(id) {
   if (state.busy || state.exporting) return;
+  const { title, file, garden: gardenFile, lighting } = builtInScenes[id];
   const generation = ++state.generation;
-  setBusy(true, 'Opening Small House Version 3');
+  setBusy(true, `Opening ${title}`);
+  $('loading-state').querySelector('p').textContent = `Opening ${title}…`;
   $('loading-state').hidden = false;
   $('display-panel').hidden = true;
   $('settings-button').setAttribute('aria-expanded', 'false');
   const errors = [];
+  let loaded = false;
   try {
-    const houseFile = 'small-house.glb';
-    const gardenFile = 'garden.glb';
     $('load-progress').removeAttribute('value');
-    const [house, garden] = await Promise.allSettled([houseFile, gardenFile].map(
+    const results = await Promise.allSettled((gardenFile ? [file, gardenFile] : [file]).map(
       file => loader.loadAsync(new URL(file, import.meta.url).href),
     ));
+    const [house, garden] = results;
     if (generation !== state.generation) {
-      for (const result of [house, garden]) {
+      for (const result of results) {
         if (result.status === 'fulfilled') disposeResources(collectResources(result.value.scene));
       }
       return;
     }
     if (house.status === 'rejected') {
-      if (garden.status === 'fulfilled') disposeResources(collectResources(garden.value.scene));
+      if (garden?.status === 'fulfilled') disposeResources(collectResources(garden.value.scene));
       throw house.reason;
     }
     clearScene(false);
-    const houseAssets = addGLTF(house.value, houseFile, 'default:small-house', true);
-    try {
-      if (garden.status === 'rejected') throw garden.reason;
-      addGLTF(garden.value, gardenFile, 'default:garden', true);
-      for (const asset of houseAssets) {
-        if (asset.metadata?.exteriorGround) removeAsset(asset, false);
+    $('search').value = '';
+    const houseAssets = addGLTF(house.value, file, `default:${id}`, true);
+    state.sceneId = id;
+    if (garden) {
+      try {
+        if (garden.status === 'rejected') throw garden.reason;
+        addGLTF(garden.value, gardenFile, 'default:garden', true);
+        for (const asset of houseAssets) {
+          if (asset.metadata?.exteriorGround) removeAsset(asset, false);
+        }
+      } catch (error) {
+        console.error('Default garden failed to load:', error);
+        errors.push('The house loaded, but the garden could not be opened.');
       }
-    } catch (error) {
-      console.error('Default garden failed to load:', error);
-      errors.push('The house loaded, but the garden could not be opened.');
     }
+    await graphics.applyLightingPreset(lighting);
+    loaded = true;
     $('load-progress').value = 1;
   } catch (error) { errors.push(error.message); }
   finally {
@@ -635,11 +661,26 @@ async function loadDemo() {
     renderList();
     updateSceneBounds();
     updateSceneUI();
-    frameScene(false, true);
+    if (loaded) frameScene(false, true);
     $('import-errors').hidden = !errors.length;
     $('import-errors').textContent = errors.join('\n');
     if (errors.length) notify(errors[0], true, 9000);
   }
+}
+
+function shouldConfirmSceneChange() {
+  return drawing.hasDraft || (state.assets.length > 0 &&
+    (!state.isDemo || state.removedObject || editHistory.canUndo));
+}
+
+function requestBuiltInScene(id) {
+  if (state.busy || state.exporting || transform.dragging) return;
+  if (shouldConfirmSceneChange()) {
+    pendingSceneId = id;
+    $('switch-scene-dialog').showModal();
+    return;
+  }
+  void loadBuiltInScene(id);
 }
 
 function downloadFile(blob, filename) {
@@ -998,7 +1039,7 @@ function bindUI() {
     drawing.setMode('wall'); frameBounds(bounds, true);
   };
   $('new-scene').addEventListener('click', () => {
-    if (state.assets.length && (!state.isDemo || editHistory.canUndo)) $('new-scene-dialog').showModal(); else newScene();
+    if (shouldConfirmSceneChange()) $('new-scene-dialog').showModal(); else newScene();
   });
   $('confirm-new-scene').addEventListener('click', newScene);
   $('cancel-new-scene').addEventListener('click', () => $('new-scene-dialog').close());
@@ -1013,7 +1054,17 @@ function bindUI() {
   $('folder-input').addEventListener('change', event => importFiles(event.target.files));
   $('search').addEventListener('input', renderList);
   $('clear-scene').addEventListener('click', () => { clearScene(); $('import-errors').hidden = true; });
-  for (const id of ['load-demo', 'empty-demo']) $(id).addEventListener('click', loadDemo);
+  for (const button of sceneButtons) button.addEventListener('click', () => {
+    if (state.sceneId !== button.dataset.tourScene) requestBuiltInScene(button.dataset.tourScene);
+  });
+  for (const id of ['load-demo', 'empty-demo']) $(id).addEventListener('click', () => requestBuiltInScene(defaultSceneId));
+  $('cancel-switch-scene').addEventListener('click', () => $('switch-scene-dialog').close());
+  $('confirm-switch-scene').addEventListener('click', () => {
+    const id = pendingSceneId;
+    $('switch-scene-dialog').close();
+    if (id) void loadBuiltInScene(id);
+  });
+  $('switch-scene-dialog').addEventListener('close', () => { pendingSceneId = null; });
   $('undo-edit').addEventListener('click', () => travelHistory('undo'));
   $('redo-edit').addEventListener('click', () => travelHistory('redo'));
   $('show-all').addEventListener('click', () => {
@@ -1253,7 +1304,7 @@ async function init() {
     orbit.target.copy(camera.position).addScaledVector(direction, 2);
     leaveWalk();
   });
-  graphics = setupGraphics({ renderer, scene, camera, orbit, sun: shadow, ambient, notify,
+  graphics = setupGraphics({ renderer, scene, camera, orbit, sun: shadow, ambient, roomEnvironment: environmentTarget.texture, notify,
     resetView: frameScene, refreshLighting: updateSceneBounds });
   resizeObserver = new ResizeObserver(() => {
     const { width, height } = container.getBoundingClientRect();
@@ -1296,7 +1347,7 @@ async function init() {
     ground.geometry.dispose(); ground.material.dispose(); grid.geometry.dispose(); grid.material.dispose();
     selectionBox.geometry.dispose(); selectionBox.material.dispose(); pivot.geometry.dispose(); pivot.material.dispose(); renderer.dispose();
   });
-  await Promise.all([loadDemo(), graphics.applyLightingPreset('golden')]);
+  await loadBuiltInScene(defaultSceneId);
 }
 
 init().catch(error => {

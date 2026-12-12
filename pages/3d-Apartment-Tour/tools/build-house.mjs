@@ -4,9 +4,12 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
+import { fitWoodUV, generateWoodSurface } from './wood-surfaces.mjs';
 
-const source = process.argv[2];
-if (!source) throw new Error('Pass the Small House Version 3 export directory.');
+const [, , source, file = 'small-house'] = process.argv;
+const sceneNames = { 'small-house': 'Small House Version 3', 'flat-11': 'Flat 11' };
+const sceneName = sceneNames[file];
+if (!source || !sceneName) throw new Error('Usage: node tools/build-house.mjs <export directory> [small-house|flat-11]');
 const forest = new URL('../../Forest-Drift/', import.meta.url);
 const require = createRequire(new URL('package.json', forest));
 const { createServer } = await import(require.resolve('vite'));
@@ -58,6 +61,25 @@ const finishes = {
   Wood: ['timber', 'b18a63', 0.67],
   'Wood Slats': ['planks', 'ae835c', 0.7],
   'Wood Slats 2': ['planks', '916e4f', 0.7],
+  'Warm plaster': ['plaster', 'e7dfd0', 0.92],
+  'Oak slat flooring': ['planks', 'ab8460', 0.66],
+  'Kitchen and bath': ['paving', 'aaa9a2', 0.79],
+  'Door leaf | oak': ['timber', 'b28b60', 0.63],
+  'Furniture | light oak': ['timber', 'c0a174', 0.64],
+  'Furniture | sage': ['fabric', '849276', 0.93],
+  'Furniture | linen': ['fabric', 'ddd3bf', 0.96],
+  'Furniture | graphite': ['fabric', '454643', 0.94],
+  'Cabinet fronts': ['plaster', 'c4c7bc', 0.76],
+  Worktop: ['granite', '66676a', 0.29],
+  'Kitchen worktop | granite': ['granite', '606064', 0.28],
+  'Sanitary porcelain': ['glass', 'f7f5ef', 0.22, 0.03],
+  'Brushed steel': ['metal', 'b1b5b7', 0.36, 0.88],
+  'Boiler casing': ['glass', 'eae8e4', 0.49],
+  'Hob glass': ['glass', '23262a', 0.14, 0.12],
+  'Window | satin anthracite aluminium': ['metal', '434d54', 0.32, 0.55],
+  'Window | clear insulating glass': ['glass', 'e1edf1', 0.055, 0.07, 0.18],
+  Main: ['plaster', 'e9e7df', 0.8],
+  Material: ['metal', '8b8e91', 0.48, 0.6],
 };
 
 const doc = {
@@ -66,7 +88,7 @@ const doc = {
   scenes: [{ nodes: [0] }],
   nodes: [
     {
-      name: 'Small House Version 3',
+      name: sceneName,
       children: [],
       extras: { apartment_tour: { kind: 'scene', schemaVersion: 1, coordinateSystem: 'glTF_Y_UP' } },
     },
@@ -136,16 +158,42 @@ function generateCarpet() {
   return finalizeSurface(canvas, { normalStrength: 0.7, ormSize: 32 });
 }
 
+function generateGranite() {
+  const canvas = new SurfaceCanvas(1024, 8, 6);
+  const seed = file === 'flat-11' ? 19273 : 81029;
+  for (let y = 0; y < canvas.size; y++) {
+    for (let x = 0; x < canvas.size; x++) {
+      const u = x * canvas.tileWidth / canvas.size;
+      const v = y * canvas.tileHeight / canvas.size;
+      const cloud = gradientNoise(u * 2.7, v * 3.1, 4096, 4096, seed);
+      const feldspar = gradientNoise(u * 27, v * 34, 4096, 4096, seed + 31);
+      const quartz = Math.max(0, gradientNoise(u * 61, v * 57, 4096, 4096, seed + 17) - 0.13);
+      const grain = hash01(x, y, seed + 12);
+      const mica = grain > 0.91 ? 0.12 : grain < 0.12 ? -0.16 : 0;
+      const shade = 0.71 + cloud * 0.065 + feldspar * 0.16 + quartz * 0.32 + mica;
+      const i = y * canvas.size + x;
+      canvas.setColor(i, [shade, shade, shade]);
+      canvas.height[i] = feldspar * 0.00010 + quartz * 0.00005;
+      canvas.roughness[i] = 0.29;
+    }
+  }
+  return finalizeSurface(canvas, { normalStrength: 0.7, ormSize: 32 });
+}
+
 function surface(type) {
   if (surfaces.has(type)) return surfaces.get(type);
-  const maps =
-    type === 'carpet'
-      ? generateCarpet()
-      : generateMaterialMaps(
+  let maps;
+  if (type === 'timber' || type === 'planks') {
+    maps = generateWoodSurface(type, file, { SurfaceCanvas, finalizeSurface, gradientNoise, hash01 });
+  } else if (type === 'carpet') {
+    maps = generateCarpet();
+  } else if (type === 'granite') {
+    maps = generateGranite();
+  } else {
+    maps = generateMaterialMaps(
           resolveMaterialRecipe(
-            type === 'planks' ? 'timber' : type,
+            type,
             {
-              planks: type === 'planks',
               variant: type === 'paving' ? 'setts' : undefined,
               // Sixteen threads across a 32 mm repeat gives a 2 mm weave.
               scale: type === 'fabric' ? 0.256 : 1,
@@ -153,6 +201,7 @@ function surface(type) {
             'medium',
           ),
         );
+  }
   const { size, albedo, normal } = maps;
   // Keep the generator's tonal detail and tint each shared tile with the house palette.
   let total = 0;
@@ -190,7 +239,7 @@ function material(name) {
       roughnessFactor,
       metallicFactor,
     },
-    normalTexture: { ...tile.normal, scale: type === 'glass' ? 0.035 : 0.65 },
+    normalTexture: { ...tile.normal, scale: type === 'glass' ? 0.035 : type === 'granite' ? 0.3 : 0.65 },
   };
   if (alpha < 1) material.alphaMode = 'BLEND';
   const index = doc.materials.push(material) - 1;
@@ -199,8 +248,8 @@ function material(name) {
 }
 const files = (await readdir(source)).filter((f) => f.endsWith('.glb')).sort();
 if (!files.length) throw new Error('The export directory contains no GLB files.');
-for (const file of files) {
-  const bytes = await readFile(join(source, file));
+for (const inputFile of files) {
+  const bytes = await readFile(join(source, inputFile));
   const end = 20 + bytes.readUInt32LE(12);
   const input = JSON.parse(bytes.subarray(20, end));
   const binary = bytes.subarray(end + 8);
@@ -219,13 +268,20 @@ for (const file of files) {
   const [node] = input.nodes;
   const { objectName, scenePosition } = node.extras.batch_glb;
   const mesh = input.meshes[node.mesh];
-  const primitives = mesh.primitives.map((p) => {
+  function vector(a, i) {
+    const view = input.bufferViews[a.bufferView];
+    const start = (view.byteOffset ?? 0) + (a.byteOffset ?? 0) + i * (view.byteStride ?? 12);
+    return [0, 4, 8].map((offset) => binary.readFloatLE(start + offset));
+  }
+  function buildPrimitive(p, name, sceneIndices) {
     const attributes = {};
-    const name = input.materials?.[p.material]?.name ?? 'Xander Wall';
     const finish = finishes[name.replace(/^Xander /, '')];
-    if (!finish) throw new Error(`Add a finish for material “${name}” in ${file} before rebuilding.`);
+    if (!finish) throw new Error(`Add a finish for material “${name}” in ${inputFile} before rebuilding.`);
     const type = finish[0];
-    const tiled = ['grass', 'slate', 'plaster', 'planks', 'paving', 'carpet', 'fabric'].includes(type);
+    const flat = file === 'flat-11';
+    const scaleAuthoredUV = type === 'fabric' || type === 'timber';
+    const tiled = scaleAuthoredUV || (flat && p.attributes.TEXCOORD_0 === undefined) ||
+      ['grass', 'slate', 'plaster', 'planks', 'paving', 'carpet', 'granite'].includes(type);
     for (const key of tiled ? ['POSITION', 'NORMAL'] : ['POSITION', 'NORMAL', 'TEXCOORD_0']) {
       if (p.attributes[key] !== undefined) attributes[key] = accessor(p.attributes[key]);
     }
@@ -233,22 +289,17 @@ for (const file of files) {
       const tile = surface(type);
       const position = input.accessors[p.attributes.POSITION];
       const normal = input.accessors[p.attributes.NORMAL];
-      function vector(a, i) {
-        const view = input.bufferViews[a.bufferView];
-        const start = (view.byteOffset ?? 0) + (a.byteOffset ?? 0) + i * (view.byteStride ?? 12);
-        return [0, 4, 8].map((offset) => binary.readFloatLE(start + offset));
-      }
       const uv = Buffer.alloc(position.count * 8);
-      // Keep cloth UV seams and grain on curved surfaces. Convert the authored
+      // Keep authored seams and grain on curved surfaces. Convert the authored
       // UVs to metres using the area of the same triangles in mesh and UV space.
       let metresPerUV = 0;
-      const clothUV = input.accessors[p.attributes.TEXCOORD_0];
+      const authoredUV = input.accessors[p.attributes.TEXCOORD_0];
       function readUV(i) {
-        const view = input.bufferViews[clothUV.bufferView];
-        const start = (view.byteOffset ?? 0) + (clothUV.byteOffset ?? 0) + i * (view.byteStride ?? 8);
+        const view = input.bufferViews[authoredUV.bufferView];
+        const start = (view.byteOffset ?? 0) + (authoredUV.byteOffset ?? 0) + i * (view.byteStride ?? 8);
         return [binary.readFloatLE(start), binary.readFloatLE(start + 4)];
       }
-      if (type === 'fabric' && clothUV) {
+      if (scaleAuthoredUV && authoredUV) {
         const indices = input.accessors[p.indices];
         const base = (input.bufferViews[indices.bufferView].byteOffset ?? 0) + (indices.byteOffset ?? 0);
         const stride = { 5121: 1, 5123: 2, 5125: 4 }[indices.componentType];
@@ -269,18 +320,35 @@ for (const file of files) {
       }
       for (let i = 0; i < position.count; i++) {
         let u, v;
-        if (metresPerUV) {
+        if (type === 'granite') {
+          const [x, y, z] = vector(position, i).map((value, axis) => value + scenePosition[axis]);
+          // Oblique projection keeps the texture continuous around slab edges
+          // and across separate worktop meshes surrounding the sink.
+          u = x + 0.32 * y + (flat ? 0.8 : 3.25);
+          v = z + 0.65 * y + 3.5;
+        } else if (metresPerUV) {
           [u, v] = readUV(i).map((value) => value * metresPerUV);
         } else {
-          const [x, y, z] = vector(position, i);
+          let [x, y, z] = vector(position, i);
           const [nx, ny, nz] = vector(normal, i).map(Math.abs);
           const horizontal = ny >= Math.max(nx, nz);
+          if (type === 'planks') {
+            // The same plank runs through adjoining floors in world space.
+            x += scenePosition[0];
+            y += scenePosition[1];
+            z += scenePosition[2];
+          }
           u = horizontal || nz >= nx ? x : z;
           v = horizontal ? z : -y;
+          if (type === 'planks') {
+            u += tile.width * 0.42;
+            v += tile.height * 0.59;
+          }
         }
         uv.writeFloatLE(u / tile.width, i * 8);
         uv.writeFloatLE(v / tile.height, i * 8 + 4);
       }
+      if (type === 'timber') fitWoodUV(uv, doc.nodes.length * 31 + p.material, hash01);
       attributes.TEXCOORD_0 =
         doc.accessors.push({
           bufferView: append(uv, { target: 34962 }),
@@ -289,7 +357,47 @@ for (const file of files) {
           type: 'VEC2',
         }) - 1;
     }
-    return { attributes, indices: accessor(p.indices), material: material(name) };
+    return { attributes, indices: sceneIndices ?? accessor(p.indices), material: material(name) };
+  }
+  const primitives = mesh.primitives.flatMap((p) => {
+    const sourceName = input.materials?.[p.material]?.name ?? 'Xander Wall';
+    // Kitchen and Bathroom share a source slot, but only Kitchen gets oak.
+    const flatOakFloor = file === 'flat-11' && (
+      sourceName === 'Main room' || sourceName === 'Hall and stores' ||
+      (sourceName === 'Kitchen and bath' && objectName === 'Kitchen')
+    );
+    const name = flatOakFloor ? 'Oak slat flooring' : sourceName;
+    if (file !== 'small-house' || objectName !== 'Cube.005' || name !== 'Xander Plastic Grey') {
+      return [buildPrimitive(p, name)];
+    }
+    // Small House shares one material slot between the counter slab and the
+    // surrounding cabinet geometry. Assign the slab triangles a separate slot.
+    const positions = input.accessors[p.attributes.POSITION];
+    const indices = input.accessors[p.indices];
+    const base = (input.bufferViews[indices.bufferView].byteOffset ?? 0) + (indices.byteOffset ?? 0);
+    const stride = { 5121: 1, 5123: 2, 5125: 4 }[indices.componentType];
+    const slab = [], surrounding = [];
+    for (let i = 0; i < indices.count; i += 3) {
+      const corners = [0, 1, 2].map(j => binary.readUIntLE(base + (i + j) * stride, stride));
+      const onWorktop = corners.every(index => {
+        const [x, y, z] = vector(positions, index).map((value, axis) => value + scenePosition[axis]);
+        return x >= -2.401 && x <= 2.401 && y >= 1.099 && y <= 1.151 && z >= -3.001 && z <= -2.329;
+      });
+      (onWorktop ? slab : surrounding).push(...corners);
+    }
+    if (!slab.length || !surrounding.length) throw new Error(`Could not identify the kitchen worktop in ${inputFile}.`);
+    function indexAccessor(values) {
+      const data = Buffer.alloc(values.length * stride);
+      values.forEach((value, i) => data.writeUIntLE(value, i * stride, stride));
+      return doc.accessors.push({
+        bufferView: append(data, { target: 34963 }),
+        componentType: indices.componentType, count: values.length, type: 'SCALAR',
+      }) - 1;
+    }
+    return [
+      buildPrimitive(p, name, indexAccessor(surrounding)),
+      buildPrimitive(p, 'Kitchen worktop | granite', indexAccessor(slab)),
+    ];
   });
   const idx =
     doc.nodes.push({
@@ -322,6 +430,6 @@ const binHeader = Buffer.alloc(8);
 binHeader.writeUInt32LE(length);
 binHeader.write('BIN', 4);
 await writeFile(
-  new URL('../small-house.glb', import.meta.url),
+  new URL(`../${file}.glb`, import.meta.url),
   Buffer.concat([header, json, Buffer.alloc(jsonSize - json.length, 32), binHeader, ...chunks]),
 );

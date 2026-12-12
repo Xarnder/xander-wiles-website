@@ -2,7 +2,9 @@
 
 A browser-local Three.js viewer for separate apartment GLBs. Import a batch of files or choose a folder; each model keeps its own pivot and saved scene placement. Save the edited scene as one GLB to reopen here or import into Blender. Unsaved edits and imported files stay in memory and are cleared when the page reloads.
 
-The default scene combines Small House Version 3 with a landscaped garden. The house build reuses Forest Drift’s procedural generators for tiled colour and normal maps. To rebuild after editing the finishes, install Forest Drift’s npm dependencies and run `node tools/build-house.mjs "/path/to/Small House Version 3"` from this directory with Node 22.
+The default tab opens Small House Version 3 with its landscaped garden. Select **Flat 11** in the scene bar to explore the furnished flat under neutral Studio lighting. Switching replaces the current layout, so the viewer asks before discarding edits.
+
+Both scenes use Forest Drift’s procedural generators for tiled colour and normal maps. To rebuild after editing the finishes, install Forest Drift’s npm dependencies and run `node tools/build-house.mjs "/path/to/Small House Version 3"` from this directory with Node 22.
 
 Choose **Settings → Lighting → Time of day** to switch between Day, Golden Hour, Dusk, Twilight and Night. Golden Hour starts with the City Golden Hour panorama facing the city, with the directional light aligned to the bright horizon. Dusk, Twilight and Night grade the same panorama and progressively light the house, path and terrace. Day uses [Bloem Hill 02 by Jenelle van Heerden and Greg Zaal](https://polyhaven.com/a/bloem_hill_02) (CC0). To restore Golden Hour after changing environments, choose **Settings → Environment → Use City Golden Hour**.
 
@@ -13,6 +15,10 @@ Export the updated objects with the Batch GLB settings below into a fresh folder
 From this directory, run `node tools/build-house.mjs "/path/to/new-export-folder"`. The builder replaces `small-house.glb` with the updated layout and procedural materials. Reload the tour locally to check it, then commit and push the rebuilt GLB and any changed finish definitions to publish.
 
 For a session-only preview, **Import models** accepts a regular combined GLB with its embedded materials. Import the rebuilt `small-house.glb` to preview the procedural finishes and individually editable objects.
+
+### Rebuild Flat 11
+
+Export the flat with the same Batch GLB settings and run `node tools/build-house.mjs "/path/to/Flat 11" flat-11`. The builder preserves the exported placements and bakes shared material textures into `flat-11.glb`. Git and the existing Vercel static build only need the generated GLB and viewer files.
 
 ### Rebuild the default garden
 
