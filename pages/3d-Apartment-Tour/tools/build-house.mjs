@@ -78,8 +78,25 @@ const finishes = {
   'Hob glass': ['glass', '23262a', 0.14, 0.12],
   'Window | satin anthracite aluminium': ['metal', '434d54', 0.32, 0.55],
   'Window | clear insulating glass': ['glass', 'e1edf1', 0.055, 0.07, 0.18],
+  'Warm limestone': ['granite', 'c6b49f', 0.52],
+  'Smoked walnut': ['timber', '694c3a', 0.43],
+  'Oatmeal upholstery': ['fabric', 'b5a594', 0.89],
+  'Ebony feet': ['timber', '302823', 0.78],
+  Recess: ['glass', '30221c', 0.35],
+  'Ivory satin lacquer': ['glass', 'eee9df', 0.3],
+  'Recessed grip': ['glass', '9d9182', 0.35],
   Main: ['plaster', 'e9e7df', 0.8],
   Material: ['metal', '8b8e91', 0.48, 0.6],
+};
+
+const flatFinishAliases = {
+  'Glazed ceramic': 'Sanitary porcelain',
+  'Polished chrome': 'Chrome Metal',
+  'Bath screen': 'Window | clear insulating glass',
+  'Silver mirror': 'Mirror',
+  'Ceramic hob': 'Hob glass',
+  'Brushed steel.001': 'Brushed steel',
+  'Pale quartz': 'Worktop',
 };
 
 const doc = {
@@ -366,7 +383,9 @@ for (const inputFile of files) {
       sourceName === 'Main room' || sourceName === 'Hall and stores' ||
       (sourceName === 'Kitchen and bath' && objectName === 'Kitchen')
     );
-    const name = flatOakFloor ? 'Oak slat flooring' : sourceName;
+    let name = sourceName;
+    if (flatOakFloor) name = 'Oak slat flooring';
+    else if (file === 'flat-11' && Object.hasOwn(flatFinishAliases, sourceName)) name = flatFinishAliases[sourceName];
     if (file !== 'small-house' || objectName !== 'Cube.005' || name !== 'Xander Plastic Grey') {
       return [buildPrimitive(p, name)];
     }
