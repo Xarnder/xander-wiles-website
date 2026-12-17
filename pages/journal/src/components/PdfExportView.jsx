@@ -11,6 +11,37 @@ import { useToast } from '../context/ToastContext';
 import { formatImageTakenLabel } from '../utils/imageTakenAt';
 import ImageCaption from './ImageCaption';
 
+// Keep each row in normal document flow so html2pdf can insert a page
+// break before it without creating an extra cell inside the grid.
+function PhotoRows({ images, date, offset = 0, wrapped = false }) {
+    if (!images.length) return null;
+    const columns = wrapped ? (images.length > 2 ? 2 : 1)
+        : images.length > 9 ? 4 : images.length > 4 ? 3 : Math.min(images.length, 2);
+    const height = wrapped ? 90 : { 1: 500, 2: 260, 3: 150, 4: 110 }[columns];
+    const rows = [];
+    for (let start = 0; start < images.length; start += columns) {
+        rows.push(
+            <div key={start} className="grid gap-3 break-inside-avoid pt-1 mb-2"
+                style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+                {images.slice(start, start + columns).map((image, index) => {
+                    const taken = formatImageTakenLabel(image.takenAt, date);
+                    return (
+                        <div key={index} className="min-w-0">
+                            <div className="flex items-center justify-center" style={{ height: columns === 1 ? undefined : height }}>
+                                <img src={image.url} alt={`Attachment ${offset + start + index + 1}`}
+                                    style={{ maxHeight: height }} className="max-w-full w-auto h-auto rounded-lg" />
+                            </div>
+                            {taken && <div className="text-center text-gray-600 text-xs mt-1 font-medium">{taken}</div>}
+                            <ImageCaption image={image} className="mt-1 text-gray-700 font-serif" />
+                        </div>
+                    );
+                })}
+            </div>
+        );
+    }
+    return rows;
+}
+
 export default function PdfExportView() {
     const { currentUser } = useAuth();
     const { error: toastError } = useToast();
@@ -157,7 +188,9 @@ export default function PdfExportView() {
                             // Ensure date is a string YYYY-MM-DD for consistency
                             date: doc.id,
                             content: content,
-                            images: data.images || (data.imageUrl ? [{ url: data.imageUrl }] : (data.imageMetadata ? [{ url: data.imageMetadata.url }] : []))
+                            images: (Array.isArray(data.images) ? data.images : [data.imageUrl || data.imageMetadata])
+                                .map(image => typeof image === 'string' ? { url: image } : image)
+                                .filter(image => typeof image?.url === 'string' && image.url)
                         };
                     });
                     setEntries(fetchedEntries);
@@ -328,13 +361,11 @@ export default function PdfExportView() {
 
         // Reset base styles for the clone wrapper
         clone.style.transform = 'none';
-        clone.style.width = '210mm';
+        clone.style.width = '100%';
+        clone.style.minHeight = '0';
+        clone.style.padding = '5mm 10mm 0';
         clone.style.height = 'auto';
         clone.style.margin = '0';
-        clone.style.position = 'absolute';
-        clone.style.left = '-9999px';
-        clone.style.top = '0';
-
         // Apply fallback standard font explicitly to be safe
         clone.style.fontFamily = 'serif';
 
@@ -345,7 +376,6 @@ export default function PdfExportView() {
             console.error("Error baking styles:", e);
         }
 
-        document.body.appendChild(clone);
 
         // Generate Filename
         const dateStr = format(new Date(), 'yyyy-MM-dd');
@@ -378,7 +408,6 @@ export default function PdfExportView() {
             console.error('PDF Generation Failed:', err);
             toastError(`PDF generation failed: ${err.message}`);
         } finally {
-            document.body.removeChild(clone);
             setIsExporting(false);
         }
     };
@@ -419,7 +448,7 @@ export default function PdfExportView() {
     };
 
     return (
-        <div className="min-h-[calc(100vh-100px)] md:h-[calc(100vh-100px)] flex flex-col md:flex-row gap-6 p-4">
+        <div className="pdf-export min-h-[calc(100vh-100px)] md:h-[calc(100vh-100px)] flex flex-col md:flex-row gap-6 p-4">
 
             {/* Sidebar Controls - Hidden on print */}
             <div className="w-full md:w-80 flex-shrink-0 flex flex-col gap-6 print:hidden overflow-y-auto custom-scrollbar">
@@ -750,7 +779,7 @@ export default function PdfExportView() {
                     ) : (
                         <div
                             ref={pageWrapperRef}
-                            className="mx-auto mb-8 print:!transform-none print:!w-full print:!h-auto"
+                            className="pdf-wrapper mx-auto mb-8 print:!transform-none print:!w-full print:!h-auto"
                             style={{
                                 width: previewScale < 1 ? `${794 * previewScale}px` : undefined,
                                 height: previewScale < 1 ? 'fit-content' : undefined,
@@ -759,7 +788,7 @@ export default function PdfExportView() {
                         >
                             <div
                                 ref={contentRef}
-                                className="bg-white text-black shadow-2xl p-[20mm] print:shadow-none print:min-h-0 print:p-0 pb-20 relative"
+                                className="pdf-sheet bg-white text-black shadow-2xl p-[20mm] print:shadow-none print:min-h-0 print:p-0 pb-20 relative"
                                 style={{
                                     backgroundColor: 'white',
                                     width: '210mm',
@@ -799,12 +828,13 @@ export default function PdfExportView() {
                                     <div className="space-y-8">
                                         {entries.map((entry, index) => {
                                             const prevEntry = index > 0 ? entries[index - 1] : null;
-                                            const showMonthHeader = showMonthHeaders && isNewMonth(entry.date, prevEntry?.date);
+                                            const showMonthHeader = showMonthHeaders && isNewMonth(entry.date, prevEntry?.date)
+                                                && !(index === 0 && showDateRangeHeader && filterMode === 'month');
 
                                             return (
                                                 <div key={entry.id}>
                                                     {showMonthHeader && (
-                                                        <div className="mt-12 mb-8 break-before-page">
+                                                        <div className={index ? 'mt-12 mb-8 break-before-page' : 'mb-8'}>
                                                             <h2 className="text-4xl font-serif font-bold text-gray-900 border-b-2 border-gray-900 pb-2">
                                                                 {format(parseISO(entry.date), 'MMMM yyyy')}
                                                             </h2>
@@ -812,7 +842,7 @@ export default function PdfExportView() {
                                                     )}
 
                                                     <div
-                                                        className={`journal-entry-item mb-8 ${compactMode ? '' : 'break-inside-avoid'}`}
+                                                        className={`journal-entry-item ${compactMode ? '' : 'break-inside-avoid'}`}
                                                         data-date={entry.date}
                                                     >
                                                         <div
@@ -860,32 +890,25 @@ export default function PdfExportView() {
                                                             className={`prose max-w-none text-gray-800 ${imageLayout === 'wrap' ? 'clearfix' : ''}`}
                                                             style={{ fontSize: `${fontSettings.bodySize}px` }}
                                                         >
-                                                            {entry.images && entry.images.length > 0 && (
-                                                                <div className={`mb-4 ${imageLayout === 'wrap' ? 'float-left w-[45%] mr-6' : 'grid gap-4'} ${entry.images.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                                                                    {entry.images.map((img, i) => {
-                                                                        const takenLabel = formatImageTakenLabel(img.takenAt, entry.date);
-                                                                        return (
-                                                                        <div key={i} className="break-inside-avoid">
-                                                                            <img
-                                                                                src={img.url}
-                                                                                alt={`Attachment ${i + 1}`}
-                                                                                className="w-full h-auto object-contain rounded-lg border border-gray-200 max-h-[500px]"
-                                                                            />
-                                                                            {takenLabel && (
-                                                                                <div className="text-center text-gray-600 text-xs mt-1 font-medium">
-                                                                                    {takenLabel}
-                                                                                </div>
-                                                                            )}
-                                                                            <ImageCaption image={img} className="mt-1 text-gray-700 font-serif" />
-                                                                        </div>
-                                                                        );
-                                                                    })}
-                                                                </div>
+                                                            {imageLayout === 'wrap' && entry.images.length > 0 ? (
+                                                                <>
+                                                                    <div className="float-left w-[45%] mr-6">
+                                                                        <PhotoRows images={entry.images.slice(0, 4)} date={entry.date} wrapped />
+                                                                    </div>
+                                                                    <ReactMarkdown>{entry.content}</ReactMarkdown>
+                                                                    <div className="clear-both">
+                                                                        <PhotoRows images={entry.images.slice(4)} date={entry.date} offset={4} />
+                                                                    </div>
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    <PhotoRows images={entry.images} date={entry.date} />
+                                                                    <ReactMarkdown>{entry.content}</ReactMarkdown>
+                                                                </>
                                                             )}
-                                                            <ReactMarkdown>{entry.content}</ReactMarkdown>
                                                         </div>
                                                         {index < entries.length - 1 && !isNewMonth(entries[index + 1]?.date, entry.date) && (
-                                                            <hr className={`border-gray-200 ${compactMode ? 'my-4' : 'my-8'}`} />
+                                                            <hr className={`border-gray-200 ${compactMode ? 'my-2' : 'my-4'}`} />
                                                         )}
                                                     </div>
                                                 </div>
@@ -913,6 +936,20 @@ export default function PdfExportView() {
                 {/* Print Styles */}
                 <style>{`
                     @media print {
+                        div:has(> main) > :not(main) { display: none !important; }
+                        div:has(> main) { display: block !important; min-height: 0 !important; }
+                        main { animation: none !important; }
+                        main, .pdf-export, .pdf-export > :last-child, .pdf-export .pdf-sheet,
+                        .pdf-export .pdf-wrapper {
+                            display: block !important;
+                            width: 100% !important;
+                            height: auto !important;
+                            min-height: 0 !important;
+                            overflow: visible !important;
+                            margin: 0 !important;
+                            padding: 0 !important;
+                            border: 0 !important;
+                        }
                         @page {
                             margin: 20mm;
                             size: A4;

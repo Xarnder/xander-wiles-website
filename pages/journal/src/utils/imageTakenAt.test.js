@@ -101,3 +101,15 @@ test('export lines include the same photo time as the journal', () => {
     assert.match(formatImageExportSection(images, entryDate, 'txt'), /Photos\n------\nPhoto 1: 3:45 PM — At the lake/);
     assert.match(formatImageExportSection(images, entryDate, 'md'), /## Photos\n\n- 📷 Attachment 1: 3:45 PM/);
 });
+
+test('a full day keeps all 16 photos in order through saving and export', () => {
+    const photos = Array.from({ length: 16 }, (_, index) => ({
+        url: `https://example.com/${index}.webp`,
+        caption: `Scene ${index}`,
+        takenAt: '2026-10-20T15:45:09'
+    }));
+    const saved = imagesForSave(photos);
+    assert.deepEqual(saved.map(photo => photo.url), photos.map(photo => photo.url));
+    assert.match(formatImageList(saved, entryDate), /Photo 16: 3:45 PM — Scene 15$/);
+    assert.match(formatImageList(saved, entryDate, 'markdown'), /Attachment 16: 3:45 PM — \*Scene 15\* .*15\.webp\)\)$/);
+});

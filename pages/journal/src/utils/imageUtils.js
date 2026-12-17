@@ -1,13 +1,28 @@
-import heic2any from "heic2any";
 import imageCompression from "browser-image-compression";
+import { extractImageTakenAt } from './imageTakenAt.js';
+import { isDng, readProRaw, renderProRaw } from './proRaw.js';
 
-export const compressImage = async (file) => {
+const MAX_EDGE = 1920;
+export const MAX_ENTRY_IMAGES = 16;
+
+export async function preparePhoto(file, report) {
+    if (isDng(file)) {
+        report('Converting ProRAW');
+        const preview = await readProRaw(file);
+        const rendered = await renderProRaw(preview, MAX_EDGE);
+        return { takenAt: preview.takenAt, compressed: await compressImage(rendered, report) };
+    }
+    const takenAt = await extractImageTakenAt(file);
+    return { takenAt, compressed: await compressImage(file, report) };
+}
+
+async function compressImage(file, report) {
     let blob = file;
 
-    // 1. If it's HEIC, convert it to a JPEG first
-    if (file.name.toLowerCase().endsWith('.heic') || file.type === 'image/heic') {
-        console.log("HEIC detected, starting conversion...");
+    if (/\.hei[cf]$/i.test(file.name) || /^image\/hei[cf]$/i.test(file.type)) {
+        report('Converting');
         try {
+            const { default: heic2any } = await import('heic2any');
             const convertedBlob = await heic2any({
                 blob: file,
                 toType: "image/jpeg",
@@ -15,31 +30,23 @@ export const compressImage = async (file) => {
             });
             // heic2any can return an array; handle both cases
             blob = Array.isArray(convertedBlob) ? convertedBlob[0] : convertedBlob;
-            console.log("HEIC conversion successful.");
         } catch (e) {
             console.error("HEIC conversion failed:", e);
             throw new Error("Could not read this iPhone photo format.");
         }
     }
 
-    // 2. Now compress the resulting Blob to WebP
-    console.log("Starting WebP compression...");
-    const options = {
-        maxSizeMB: 0.2, // 200KB
-        maxWidthOrHeight: 1920,
+    report('Compressing');
+    // Browsers without a WebP encoder silently produce a much larger PNG.
+    const supportsWebP = document.createElement('canvas').toDataURL('image/webp').startsWith('data:image/webp');
+    const fileType = supportsWebP ? 'image/webp' : 'image/jpeg';
+    const compressed = await imageCompression(blob, {
+        maxSizeMB: 0.2,
+        maxWidthOrHeight: MAX_EDGE,
         useWebWorker: true,
-        fileType: "image/webp",
+        fileType,
         initialQuality: 0.8
-    };
-
-    try {
-        const compressedFile = await imageCompression(blob, options);
-        console.log("Compression complete. Final size:", (compressedFile.size / 1024).toFixed(2), "KB");
-        // Ensure we return a File object properly named
-        const newFileName = file.name.replace(/\.[^/.]+$/, "") + ".webp";
-        return new File([compressedFile], newFileName, { type: "image/webp" });
-    } catch (e) {
-        console.error("WebP compression failed:", e);
-        throw e;
-    }
-};
+    });
+    const name = (file.name || 'photo').replace(/\.[^/.]+$/, '') + (supportsWebP ? '.webp' : '.jpg');
+    return new File([compressed], name, { type: fileType });
+}

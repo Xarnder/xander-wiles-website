@@ -18,8 +18,9 @@ import { useBackup } from '../context/BackupContext';
 import { useEntryUi } from '../context/EntryUiContext';
 import { AlertCircle, Edit2, Save, X, Calendar, PenTool, ChevronLeft, ChevronRight, ChevronDown, Copy, Image as ImageIcon, Loader, Trash2, Tag, Star, Sparkles, Clock, Target, Smile, Meh, Frown, Heart, Zap, Hash, Type, Bold, Italic, List, ListOrdered, Heading, Quote, Link2, ClipboardPaste, Square, Layers, LayoutGrid } from 'lucide-react';
 import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
-import { compressImage } from '../utils/imageUtils';
-import { extractImageTakenAt, formatImageTakenLabel, formatImageList, imagesForSave, imageForSave } from '../utils/imageTakenAt';
+import { preparePhoto, MAX_ENTRY_IMAGES } from '../utils/imageUtils';
+import { isDng, isPhotoFile } from '../utils/proRaw';
+import { formatImageTakenLabel, formatImageList, imagesForSave, imageForSave } from '../utils/imageTakenAt';
 import ImageCaption from './ImageCaption';
 import ImageCaptionEditor from './ImageCaptionEditor';
 import PhotoMasonry from './PhotoMasonry';
@@ -278,9 +279,7 @@ export default function EntryEditor() {
     const [images, setImages] = useState([]); // Array of { url, path, size, caption, taggedCaptions?, takenAt? }
     const [imageToDelete, setImageToDelete] = useState(null);
     const [uploading, setUploading] = useState(false);
-    const [uploadQueueCount, setUploadQueueCount] = useState(0);
-    const [currentUploadIndex, setCurrentUploadIndex] = useState(0);
-    const [statusMessage, setStatusMessage] = useState('');
+    const [uploadProgress, setUploadProgress] = useState(null);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
     const [showDuplicateConfirm, setShowDuplicateConfirm] = useState(false);
 
@@ -672,7 +671,7 @@ export default function EntryEditor() {
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [isEditing, content, title, selectedTags, mood, subEntries, numericEntries, images, date, lightboxImage, editingCaptionIndex, batchCaptionIndex, showDeleteConfirm, showDuplicateConfirm, showMissingTitleConfirm, showPasteSplitConfirm, stopClipboardTyping, requestQuitEditing]);
+    }, [isEditing, content, title, selectedTags, mood, subEntries, numericEntries, images, date, lightboxImage, editingCaptionIndex, batchCaptionIndex, showDeleteConfirm, showDuplicateConfirm, showMissingTitleConfirm, showPasteSplitConfirm, uploading, saving, stopClipboardTyping, requestQuitEditing]);
 
     // Auto-save logic
     useEffect(() => {
@@ -1101,96 +1100,78 @@ export default function EntryEditor() {
     const uploadImageFiles = async (files) => {
         if (files.length === 0 || !currentUser) return;
 
-        if (images.length + files.length > 8) {
-            toastError("You can only have up to 8 images per entry.");
+        if (uploading || saving) {
+            toastError('Wait for the current save or upload to finish.');
+            return;
+        }
+
+        const remaining = MAX_ENTRY_IMAGES - images.length;
+        if (files.length > remaining) {
+            toastError(remaining > 0
+                ? `Choose up to ${remaining} more ${remaining === 1 ? 'photo' : 'photos'} for this day.`
+                : `This day already has ${MAX_ENTRY_IMAGES} photos.`);
             return;
         }
 
         setUploading(true);
-        setUploadQueueCount(files.length);
-        setCurrentUploadIndex(0);
-        setStatusMessage('Starting upload...');
-
-        const newImages = [];
+        const total = files.length;
+        const uploaded = [];
+        const failed = [];
+        let rawConversionFailed = false;
         try {
             const storage = getStorage();
-
-            for (let i = 0; i < files.length; i++) {
-                setCurrentUploadIndex(i);
-                const file = files[i];
-                // Update status for HEIC if needed
-                if (file.name.toLowerCase().endsWith('.heic') || file.type === 'image/heic') {
-                    setStatusMessage(`Converting image ${i + 1}...`);
-                } else {
-                    setStatusMessage(`Compressing image ${i + 1}...`);
-                }
-
-                // Read the camera time before conversion. Compression drops this metadata.
-                const takenAt = await extractImageTakenAt(file);
-
-                // Compress
-                const compressedFile = await compressImage(file);
-
-                // Upload
-                setStatusMessage(`Uploading image ${i + 1}...`);
-                const timestamp = Date.now();
-                const storagePath = `users/${currentUser.uid}/images/${date}_${timestamp}_${i}.webp`;
-                const storageRef = ref(storage, storagePath);
-
-                await uploadBytes(storageRef, compressedFile);
-                const downloadUrl = await getDownloadURL(storageRef);
-
-                const savedImage = imageForSave({
-                    url: downloadUrl,
-                    path: storagePath,
-                    size: compressedFile.size,
-                    caption: '',
-                    takenAt
-                });
-                if (savedImage) newImages.push(savedImage);
-            }
-
-            const combinedImages = imagesForSave([...images, ...newImages]);
-            const mainImage = combinedImages[0] || null;
-            await setDoc(doc(db, 'users', currentUser.uid, 'entries', date), {
-                date: parseISO(date),
-                images: combinedImages,
-                imageUrl: mainImage?.url || null,
-                imageSize: mainImage?.size || 0,
-                imagePath: mainImage?.path || null,
-                updatedAt: serverTimestamp()
-            }, { merge: true });
-            setImages(combinedImages);
-            success('Images uploaded successfully');
-        } catch (error) {
-            console.error("Error uploading image:", error);
-            if (newImages.length > 0) {
-                const recoveredImages = imagesForSave([...images, ...newImages]);
-                setImages(recoveredImages);
+            // Decode one original at a time to bound memory on mobile.
+            for (const [index, file] of files.entries()) {
+                const report = stage => setUploadProgress({ stage, index, total });
+                let prepared = false;
                 try {
-                    const mainImage = recoveredImages[0] || null;
-                    await setDoc(doc(db, 'users', currentUser.uid, 'entries', date), {
-                        date: parseISO(date),
-                        images: recoveredImages,
-                        imageUrl: mainImage?.url || null,
-                        imageSize: mainImage?.size || 0,
-                        imagePath: mainImage?.path || null,
-                        updatedAt: serverTimestamp()
-                    }, { merge: true });
-                } catch (metadataError) {
-                    console.error('Failed to preserve partially uploaded images:', metadataError);
+                    report('Preparing');
+                    const { takenAt, compressed } = await preparePhoto(file, report);
+                    prepared = true;
+                    report('Uploading');
+                    const extension = compressed.type === 'image/jpeg' ? 'jpg' : 'webp';
+                    const path = `users/${currentUser.uid}/images/${date}_${Date.now()}_${index}.${extension}`;
+                    const storageRef = ref(storage, path);
+                    await uploadBytes(storageRef, compressed);
+                    const url = await getDownloadURL(storageRef);
+                    const image = imageForSave({ url, path, size: compressed.size, caption: '', takenAt });
+                    if (!image) throw new Error('Invalid image metadata');
+                    uploaded.push(image);
+                    setImages([...images, ...uploaded]);
+                } catch (error) {
+                    console.error('Photo upload failed:', error);
+                    if (!prepared && isDng(file)) rawConversionFailed = true;
+                    failed.push(file.name);
                 }
             }
-            if (error.message === "Could not read this iPhone photo format.") {
-                toastError("Could not convert HEIC image. Please try a different photo.");
-            } else {
-                toastError("Failed to upload image");
+
+            if (uploaded.length) {
+                setUploadProgress({ stage: 'Saving', index: total, total });
+                const combinedImages = imagesForSave([...images, ...uploaded]);
+                const mainImage = combinedImages[0];
+                await setDoc(doc(db, 'users', currentUser.uid, 'entries', date), {
+                    date: parseISO(date),
+                    images: combinedImages,
+                    imageUrl: mainImage.url,
+                    imageSize: mainImage.size || 0,
+                    imagePath: mainImage.path || null,
+                    updatedAt: serverTimestamp()
+                }, { merge: true });
             }
+            if (failed.length) {
+                const hint = rawConversionFailed
+                    ? 'Could not convert ProRAW. Try exporting the photo as JPEG from Photos.'
+                    : 'Please retry the failed photos.';
+                toastError(`Uploaded ${uploaded.length} of ${total}. Failed: ${failed.join(', ')}. ${hint}`);
+            } else {
+                success(total === 1 ? 'Photo uploaded' : `${total} photos uploaded`);
+            }
+        } catch (error) {
+            console.error('Could not save photos:', error);
+            toastError(uploaded.length ? 'Photos are in the editor. Save again to keep them.' : 'Could not upload photos.');
         } finally {
             setUploading(false);
-            setStatusMessage('');
-            setUploadQueueCount(0);
-            setCurrentUploadIndex(0);
+            setUploadProgress(null);
         }
     };
 
@@ -1205,17 +1186,9 @@ export default function EntryEditor() {
     // Image Paste Handler
     const handlePaste = async (e) => {
         if (!e.clipboardData) return;
-        const items = e.clipboardData.items;
-        const imageFiles = [];
-
-        for (let i = 0; i < items.length; i++) {
-            if (items[i].type.indexOf('image') !== -1) {
-                const file = items[i].getAsFile();
-                if (file) {
-                    imageFiles.push(file);
-                }
-            }
-        }
+        const imageFiles = Array.from(e.clipboardData.items)
+            .map(item => item.getAsFile())
+            .filter(file => file && isPhotoFile(file));
 
         if (imageFiles.length > 0) {
             e.preventDefault(); // Prevent default pasting behavior if images are detected
@@ -1383,7 +1356,7 @@ export default function EntryEditor() {
     };
 
     const handleFileDrop = async (event) => {
-        const files = Array.from(event.dataTransfer?.files || []).filter((file) => file.type.startsWith('image/'));
+        const files = Array.from(event.dataTransfer?.files || []).filter(isPhotoFile);
         if (files.length === 0) return;
         event.preventDefault();
         event.stopPropagation();
@@ -1545,7 +1518,7 @@ export default function EntryEditor() {
     }
 
     async function handleSave(skipDuplicateCheck = false, skipMissingTitleCheck = false, draft = null) {
-        if (quitPendingRef.current || saving) return;
+        if (quitPendingRef.current || saving || uploading) return;
         const liveContent = draft?.content ?? readLiveMainEntry();
         const liveTitle = draft?.title ?? readLiveTitle();
         if (!draft && shouldAskToSplit(liveContent, liveTitle)) {
@@ -2075,7 +2048,7 @@ export default function EntryEditor() {
                                             handleSave();
                                         }}
                                         className={`${stickySaveButton ? 'hidden md:flex' : 'flex'} p-2 rounded-lg bg-gradient-to-r from-primary to-secondary text-white shadow-lg shadow-primary/30 hover:shadow-primary/50 hover:scale-105 transition-all duration-200 items-center justify-center shrink-0`}
-                                        disabled={saving}
+                                        disabled={saving || uploading}
                                         title={saving ? 'Saving' : 'Save'}
                                         aria-label={saving ? 'Saving' : 'Save'}
                                     >
@@ -2262,15 +2235,51 @@ export default function EntryEditor() {
 
                         {/* Image Upload Area */}
                         <div className="mb-3 sm:mb-4">
-                            {(images.length > 0 || uploading) && (
+                            {uploadProgress ? (
+                                <div role="status" className="mb-2 rounded-lg bg-white/5 px-4 py-3 text-sm">
+                                    <div className="flex items-center gap-2">
+                                        <Loader className="w-4 h-4 animate-spin text-primary" />
+                                        {uploadProgress.stage === 'Saving' ? 'Saving photos…' : `${uploadProgress.stage} photo ${uploadProgress.index + 1} of ${uploadProgress.total}`}
+                                    </div>
+                                    <progress
+                                        aria-label="Photos processed"
+                                        className="mt-2 block h-1.5 w-full accent-primary"
+                                        value={uploadProgress.index}
+                                        max={uploadProgress.total}
+                                    />
+                                </div>
+                            ) : images.length < MAX_ENTRY_IMAGES ? (
+                                <label className="relative mb-2 flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border-2 border-dashed border-white/10 px-4 py-3 text-sm text-text-muted hover:border-primary/50 hover:bg-white/5 focus-within:border-primary">
+                                    <input
+                                        type="file"
+                                        accept="image/*,.heic,.heif,.dng,image/x-adobe-dng"
+                                        multiple
+                                        onChange={handleImageUpload}
+                                        className="sr-only"
+                                        id="image-upload"
+                                        disabled={uploading || saving}
+                                    />
+                                    <ImageIcon className="h-5 w-5" />
+                                    <span>
+                                        Add photos
+                                        <span className="block text-xs">Apple ProRAW (.dng) supported</span>
+                                    </span>
+                                    <span className="ml-auto tabular-nums">{images.length}/{MAX_ENTRY_IMAGES}</span>
+                                </label>
+                            ) : (
+                                <p className="mb-2 text-right text-xs tabular-nums text-text-muted">
+                                    {images.length}/{MAX_ENTRY_IMAGES} photos
+                                </p>
+                            )}
+                            {images.length > 0 && (
                                 <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-2 items-start">
                                     {images.map((img, idx) => {
                                         const takenLabel = formatImageTakenLabel(img.takenAt, date);
                                         return (
                                         <div
-                                            key={idx}
+                                            key={img.url}
                                             className={`group flex flex-col cursor-move transition-transform duration-200 ${dragOverImageIndex === idx ? 'scale-105 z-10' : ''} ${draggedImageIndex === idx ? 'opacity-50' : ''}`}
-                                            draggable
+                                            draggable={!uploading}
                                             onDragStart={(e) => handleDragStart(e, idx)}
                                             onDragEnter={(e) => handleDragEnter(e, idx)}
                                             onDragOver={handleDragOver}
@@ -2280,7 +2289,7 @@ export default function EntryEditor() {
                                             <div className={`relative aspect-square overflow-hidden rounded-lg border border-white/10 bg-black/40 ${dragOverImageIndex === idx ? 'ring-2 ring-primary/80' : ''}`}>
                                             <ImageWithSkeleton
                                                 src={img.url}
-                                                alt={`Uploaded ${idx}`}
+                                                alt={`Uploaded ${idx + 1}`}
                                                 className="w-full h-full"
                                                 imgClassName="w-full h-full object-cover"
                                             />
@@ -2289,6 +2298,7 @@ export default function EntryEditor() {
                                                     setEditingCaptionIndex(idx);
                                                 }}
                                                 type="button"
+                                                disabled={uploading}
                                                 aria-label={`Edit caption for image ${idx + 1}`}
                                                 className="absolute top-2 left-2 min-h-11 min-w-11 flex items-center justify-center bg-blue-500/80 text-[#fff] rounded-full hover:bg-blue-600 transition-colors"
                                                 title="Edit Caption"
@@ -2298,6 +2308,7 @@ export default function EntryEditor() {
                                             <button
                                                 onClick={() => handleRemoveImage(idx)}
                                                 type="button"
+                                                disabled={uploading}
                                                 aria-label={`Remove image ${idx + 1}`}
                                                 className="absolute top-2 right-2 min-h-11 min-w-11 flex items-center justify-center bg-red-500/80 text-[#fff] rounded-full hover:bg-red-600 transition-colors"
                                                 title="Remove Image"
@@ -2314,89 +2325,6 @@ export default function EntryEditor() {
                                         </div>
                                         );
                                     })}
-                                    {uploading && Array.from({ length: uploadQueueCount }).map((_, idx) => (
-                                        <div
-                                            key={`uploading-${idx}`}
-                                            className="relative rounded-lg overflow-hidden border border-white/10 group aspect-square bg-black/40 flex flex-col items-center justify-center p-4"
-                                        >
-                                            <div className="absolute inset-0 bg-white/5 animate-pulse" />
-                                            <div className="relative z-10 flex flex-col items-center w-full">
-                                                {idx < currentUploadIndex ? (
-                                                    <div className="text-green-400 mb-2">
-                                                        <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                                                        </svg>
-                                                    </div>
-                                                ) : idx === currentUploadIndex ? (
-                                                    <>
-                                                        <Loader className="w-8 h-8 animate-spin text-primary mb-3" />
-                                                        <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
-                                                            <div className="h-full bg-primary animate-pulse" style={{ width: '100%' }} />
-                                                        </div>
-                                                        <span className="text-[10px] text-primary/80 mt-2 text-center uppercase tracking-wider font-bold">
-                                                            {statusMessage.includes('Converting') ? 'Converting' : statusMessage.includes('Compressing') ? 'Compressing' : 'Uploading'}
-                                                        </span>
-                                                    </>
-                                                ) : (
-                                                    <ImageIcon className="w-8 h-8 text-white/20" />
-                                                )}
-                                            </div>
-                                        </div>
-                                    ))}
-                                    {images.length + (uploading ? uploadQueueCount : 0) < 8 && (
-                                        <div className="relative group aspect-square">
-                                            <input
-                                                type="file"
-                                                accept="image/*,.heic,.heif"
-                                                multiple
-                                                onChange={handleImageUpload}
-                                                className="hidden"
-                                                id="image-upload"
-                                                disabled={uploading}
-                                            />
-                                            <label
-                                                htmlFor="image-upload"
-                                                className={`flex flex-col items-center justify-center w-full h-full border-2 border-dashed border-white/10 rounded-lg transition-all ${uploading ? 'opacity-50 cursor-not-allowed bg-white/5' : 'cursor-pointer hover:border-primary/50 hover:bg-white/5'}`}
-                                            >
-                                                <ImageIcon className="h-[70%] w-[70%] text-text-muted group-hover:text-white" strokeWidth={1.25} />
-                                                {images.length > 0 && (
-                                                    <span className="mt-0.5 text-[10px] sm:text-xs tabular-nums font-medium text-text-muted group-hover:text-white">
-                                                        {images.length}/8
-                                                    </span>
-                                                )}
-                                                <span className="sr-only">Upload images</span>
-                                            </label>
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-
-                            {images.length > 0 && images.length + (uploading ? uploadQueueCount : 0) >= 8 && (
-                                <p className="mb-2 text-right text-[10px] sm:text-xs tabular-nums font-medium text-text-muted">
-                                    {images.length}/8
-                                </p>
-                            )}
-
-                            {images.length === 0 && !uploading && (
-                                <div className="relative group">
-                                    <input
-                                        type="file"
-                                        accept="image/*,.heic,.heif"
-                                        multiple
-                                        onChange={handleImageUpload}
-                                        className="hidden"
-                                        id="image-upload"
-                                        disabled={uploading}
-                                    />
-                                    <label
-                                        htmlFor="image-upload"
-                                        className="flex h-24 w-full cursor-pointer items-center gap-3 border-2 border-dashed border-white/10 px-4 transition-all hover:border-primary/50 hover:bg-white/5 sm:h-32 sm:gap-4 sm:px-5 rounded-lg"
-                                    >
-                                        <ImageIcon className="h-12 w-12 shrink-0 text-text-muted group-hover:text-white sm:h-16 sm:w-16" strokeWidth={1.25} />
-                                        <span className="text-sm font-medium text-text-muted group-hover:text-white sm:text-base">
-                                            Click here to add an image
-                                        </span>
-                                    </label>
                                 </div>
                             )}
                         </div>
@@ -2404,7 +2332,7 @@ export default function EntryEditor() {
                         <button
                             type="button"
                             onClick={() => setBatchCaptionIndex(0)}
-                            disabled={uploading || uploadQueueCount > 0 || images.length === 0}
+                            disabled={uploading || images.length === 0}
                             aria-haspopup="dialog"
                             title={uploading ? 'Wait for all images to finish uploading' : images.length === 0 ? 'Upload an image to add captions' : 'Caption each image in order'}
                             className="mb-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm font-semibold text-primary transition-colors enabled:hover:bg-primary/20 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-text-muted disabled:opacity-50"
@@ -3195,7 +3123,7 @@ export default function EntryEditor() {
                             handleSave();
                         }}
                         className="save-glint-button pointer-events-auto relative flex md:hidden w-full items-center justify-center gap-2 overflow-hidden rounded-2xl bg-gradient-to-r from-primary to-secondary px-4 py-3.5 text-white shadow-lg shadow-primary/30 transition-opacity duration-200 disabled:opacity-70"
-                        disabled={saving}
+                        disabled={saving || uploading}
                         title={saving ? 'Saving' : 'Save'}
                         aria-label={saving ? 'Saving' : 'Save'}
                     >
