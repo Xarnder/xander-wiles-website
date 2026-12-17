@@ -337,6 +337,40 @@
   }
 }
 
+.photo-upload-fill {
+  position: relative;
+  overflow: hidden;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(100deg, #2563eb, #3b82f6 65%, #38bdf8);
+  transition: width 280ms ease-out;
+}
+
+.photo-upload-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, #ffffff52 50%, transparent 75%);
+  animation: shimmer 1.8s ease-in-out infinite;
+}
+
+.photo-upload-fill.is-estimating {
+  animation: upload-sweep 1.35s ease-in-out infinite alternate;
+}
+
+@keyframes upload-sweep {
+  to { transform: translateX(185%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photo-upload-fill,
+  .photo-upload-fill.is-estimating,
+  .photo-upload-fill::after {
+    animation: none;
+    transition: none;
+  }
+}
+
 .animate-shimmer {
   animation: shimmer 2s infinite linear;
 }

@@ -20,6 +20,8 @@ import { AlertCircle, Edit2, Save, X, Calendar, PenTool, ChevronLeft, ChevronRig
 import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
 import { preparePhoto, MAX_ENTRY_IMAGES } from '../utils/imageUtils';
 import { isDng, isPhotoFile } from '../utils/proRaw';
+import { updatePhotoDuration } from '../utils/uploadTiming';
+import PhotoUploadProgress from './PhotoUploadProgress';
 import { formatImageTakenLabel, formatImageList, imagesForSave, imageForSave } from '../utils/imageTakenAt';
 import ImageCaption from './ImageCaption';
 import ImageCaptionEditor from './ImageCaptionEditor';
@@ -1118,11 +1120,13 @@ export default function EntryEditor() {
         const uploaded = [];
         const failed = [];
         let rawConversionFailed = false;
+        let photoMs = null;
         try {
             const storage = getStorage();
             // Decode one original at a time to bound memory on mobile.
             for (const [index, file] of files.entries()) {
-                const report = stage => setUploadProgress({ stage, index, total });
+                const startedAt = performance.now();
+                const report = stage => setUploadProgress({ stage, index, total, startedAt, photoMs });
                 let prepared = false;
                 try {
                     report('Preparing');
@@ -1136,6 +1140,7 @@ export default function EntryEditor() {
                     const url = await getDownloadURL(storageRef);
                     const image = imageForSave({ url, path, size: compressed.size, caption: '', takenAt });
                     if (!image) throw new Error('Invalid image metadata');
+                    photoMs = updatePhotoDuration(photoMs, performance.now() - startedAt);
                     uploaded.push(image);
                     setImages([...images, ...uploaded]);
                 } catch (error) {
@@ -2236,18 +2241,7 @@ export default function EntryEditor() {
                         {/* Image Upload Area */}
                         <div className="mb-3 sm:mb-4">
                             {uploadProgress ? (
-                                <div role="status" className="mb-2 rounded-lg bg-white/5 px-4 py-3 text-sm">
-                                    <div className="flex items-center gap-2">
-                                        <Loader className="w-4 h-4 animate-spin text-primary" />
-                                        {uploadProgress.stage === 'Saving' ? 'Saving photos…' : `${uploadProgress.stage} photo ${uploadProgress.index + 1} of ${uploadProgress.total}`}
-                                    </div>
-                                    <progress
-                                        aria-label="Photos processed"
-                                        className="mt-2 block h-1.5 w-full accent-primary"
-                                        value={uploadProgress.index}
-                                        max={uploadProgress.total}
-                                    />
-                                </div>
+                                <PhotoUploadProgress progress={uploadProgress} />
                             ) : images.length < MAX_ENTRY_IMAGES ? (
                                 <label className="relative mb-2 flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border-2 border-dashed border-white/10 px-4 py-3 text-sm text-text-muted hover:border-primary/50 hover:bg-white/5 focus-within:border-primary">
                                     <input
