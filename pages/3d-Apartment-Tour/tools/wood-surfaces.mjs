@@ -2,8 +2,9 @@
 // Reuse Forest Drift's noise and normal baker without changing its game materials.
 export function generateWoodSurface(type, scene, { SurfaceCanvas, finalizeSurface, gradientNoise, hash01 }) {
   const planks = type === 'planks';
+  const painted = type === 'painted-timber';
   const width = planks ? 16 : 5;
-  const height = planks ? 12 : 3;
+  const height = planks ? 12 : painted ? 1.3 : 3;
   const size = 1024;
   const seed = scene === 'flat-11' ? 21463 : 43517;
   const canvas = new SurfaceCanvas(size, width, height);
@@ -53,12 +54,13 @@ export function generateWoodSurface(type, scene, { SurfaceCanvas, finalizeSurfac
       const brightness = 0.79 + board.tone + tone * 0.055 + figure * 0.105 + streak * 0.046 +
         fibre * 0.024 - seam * 0.23 - knot * 0.13;
       const pixel = y * size + x;
-      canvas.setColor(pixel, [brightness, brightness, brightness]);
+      const shade = painted ? 0.79 + (brightness - 0.79) * 0.32 : brightness;
+      canvas.setColor(pixel, [shade, shade, shade]);
       canvas.height[pixel] = figure * 0.00045 + streak * 0.00025 - seam * 0.0014 - knot * 0.00035;
       canvas.roughness[pixel] = 0.72;
     }
   }
-  return finalizeSurface(canvas, { normalStrength: 0.85, ormSize: 32 });
+  return finalizeSurface(canvas, { normalStrength: painted ? 0.12 : 0.85, ormSize: 32 });
 }
 
 // Map each piece to a different area of the grain, retaining the authored UV

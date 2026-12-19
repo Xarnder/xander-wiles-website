@@ -85,11 +85,34 @@ const finishes = {
   Recess: ['glass', '30221c', 0.35],
   'Ivory satin lacquer': ['glass', 'eee9df', 0.3],
   'Recessed grip': ['glass', '9d9182', 0.35],
+  'Satin chalk': ['painted-timber', 'e5e2da', 0.48],
+  'Chalk casing': ['painted-timber', 'eae6da', 0.54],
+  'Ivory inset': ['painted-timber', 'd3ccc0', 0.55],
+  'Shadow line': ['glass', '504940', 0.72],
+  'Black lever': ['metal', '191817', 0.34, 0.65],
+  Latch: ['metal', '6b6d72', 0.32, 0.9],
+  'Snow lacquer': ['glass', 'e7e3e0', 0.31],
+  'Wardrobe interior': ['timber', 'b9b6ae', 0.65],
+  'Pearl aluminium': ['metal', 'c0beb9', 0.37, 0.8],
+  Linen: ['fabric', '575553', 0.94],
+  Slate: ['fabric', '2d2c2f', 0.92],
+  Cloud: ['fabric', 'f2efe7', 0.96],
+  Steel: ['metal', '171719', 0.42, 0.78],
+  Ash: ['timber', '634b39', 0.55],
+  Porcelain: ['glass', 'e0e0e2', 0.26],
+  Nickel: ['metal', 'a4a7ae', 0.32, 0.9],
+  Canvas: ['fabric', 'aeaca4', 0.95],
+  Bolt: ['metal', '141414', 0.4, 0.9],
+  'TV screen | black glass': ['glass', '08090b', 0.15, 0.08],
+  'TV stand | satin black': ['metal', '191a1c', 0.42, 0.32],
+  'Black enamel': ['metal', '191918', 0.28, 0.35],
   Main: ['plaster', 'e9e7df', 0.8],
   Material: ['metal', '8b8e91', 0.48, 0.6],
 };
 
 const flatFinishAliases = {
+  'Steel.001': 'Steel',
+  'Natural oak 160': 'Furniture | light oak',
   'Glazed ceramic': 'Sanitary porcelain',
   'Polished chrome': 'Chrome Metal',
   'Bath screen': 'Window | clear insulating glass',
@@ -200,7 +223,7 @@ function generateGranite() {
 function surface(type) {
   if (surfaces.has(type)) return surfaces.get(type);
   let maps;
-  if (type === 'timber' || type === 'planks') {
+  if (type === 'timber' || type === 'painted-timber' || type === 'planks') {
     maps = generateWoodSurface(type, file, { SurfaceCanvas, finalizeSurface, gradientNoise, hash01 });
   } else if (type === 'carpet') {
     maps = generateCarpet();
@@ -297,7 +320,7 @@ for (const inputFile of files) {
     const type = finish[0];
     const flat = file === 'flat-11';
     const scaleAuthoredUV = type === 'fabric' || type === 'timber';
-    const tiled = scaleAuthoredUV || (flat && p.attributes.TEXCOORD_0 === undefined) ||
+    const tiled = scaleAuthoredUV || type === 'painted-timber' || (flat && p.attributes.TEXCOORD_0 === undefined) ||
       ['grass', 'slate', 'plaster', 'planks', 'paving', 'carpet', 'granite'].includes(type);
     for (const key of tiled ? ['POSITION', 'NORMAL'] : ['POSITION', 'NORMAL', 'TEXCOORD_0']) {
       if (p.attributes[key] !== undefined) attributes[key] = accessor(p.attributes[key]);
@@ -357,6 +380,9 @@ for (const inputFile of files) {
           }
           u = horizontal || nz >= nx ? x : z;
           v = horizontal ? z : -y;
+          // The wood generator runs grain along U. Keep it upright on both
+          // sides of every painted door and frame, regardless of authored UVs.
+          if (type === 'painted-timber' && !horizontal) [u, v] = [y, u];
           if (type === 'planks') {
             u += tile.width * 0.42;
             v += tile.height * 0.59;
@@ -365,7 +391,7 @@ for (const inputFile of files) {
         uv.writeFloatLE(u / tile.width, i * 8);
         uv.writeFloatLE(v / tile.height, i * 8 + 4);
       }
-      if (type === 'timber') fitWoodUV(uv, doc.nodes.length * 31 + p.material, hash01);
+      if (type === 'timber' || type === 'painted-timber') fitWoodUV(uv, doc.nodes.length * 31 + p.material, hash01);
       attributes.TEXCOORD_0 =
         doc.accessors.push({
           bufferView: append(uv, { target: 34962 }),
@@ -386,25 +412,32 @@ for (const inputFile of files) {
     let name = sourceName;
     if (flatOakFloor) name = 'Oak slat flooring';
     else if (file === 'flat-11' && Object.hasOwn(flatFinishAliases, sourceName)) name = flatFinishAliases[sourceName];
-    if (file !== 'small-house' || objectName !== 'Cube.005' || name !== 'Xander Plastic Grey') {
-      return [buildPrimitive(p, name)];
-    }
-    // Small House shares one material slot between the counter slab and the
-    // surrounding cabinet geometry. Assign the slab triangles a separate slot.
+    const tv = file === 'flat-11' && objectName === 'Cube.003';
+    const stand = 'TV stand | satin black';
+    if (tv && sourceName === 'Material') return [buildPrimitive(p, stand)];
+    const counter = file === 'small-house' && objectName === 'Cube.005' && name === 'Xander Plastic Grey';
+    if (!counter && !(tv && sourceName === 'Main')) return [buildPrimitive(p, name)];
+
+    // Both models share a material slot across parts with different finishes.
     const positions = input.accessors[p.attributes.POSITION];
     const indices = input.accessors[p.indices];
     const base = (input.bufferViews[indices.bufferView].byteOffset ?? 0) + (indices.byteOffset ?? 0);
     const stride = { 5121: 1, 5123: 2, 5125: 4 }[indices.componentType];
-    const slab = [], surrounding = [];
+    const selected = [], surrounding = [];
     for (let i = 0; i < indices.count; i += 3) {
       const corners = [0, 1, 2].map(j => binary.readUIntLE(base + (i + j) * stride, stride));
-      const onWorktop = corners.every(index => {
+      const separate = corners.every(index => {
+        // The glass sits 5 mm behind the bezel at local Z = 68.4 mm.
+        if (tv) {
+          const [, y, z] = vector(positions, index);
+          return y > 0.82 && Math.abs(z - 0.0684) < 0.001;
+        }
         const [x, y, z] = vector(positions, index).map((value, axis) => value + scenePosition[axis]);
         return x >= -2.401 && x <= 2.401 && y >= 1.099 && y <= 1.151 && z >= -3.001 && z <= -2.329;
       });
-      (onWorktop ? slab : surrounding).push(...corners);
+      (separate ? selected : surrounding).push(...corners);
     }
-    if (!slab.length || !surrounding.length) throw new Error(`Could not identify the kitchen worktop in ${inputFile}.`);
+    if (!selected.length || !surrounding.length) throw new Error(`Could not separate material regions in ${inputFile}.`);
     function indexAccessor(values) {
       const data = Buffer.alloc(values.length * stride);
       values.forEach((value, i) => data.writeUIntLE(value, i * stride, stride));
@@ -414,8 +447,8 @@ for (const inputFile of files) {
       }) - 1;
     }
     return [
-      buildPrimitive(p, name, indexAccessor(surrounding)),
-      buildPrimitive(p, 'Kitchen worktop | granite', indexAccessor(slab)),
+      buildPrimitive(p, tv ? stand : name, indexAccessor(surrounding)),
+      buildPrimitive(p, tv ? 'TV screen | black glass' : 'Kitchen worktop | granite', indexAccessor(selected)),
     ];
   });
   const meshIndex = doc.meshes.push({ primitives }) - 1;
