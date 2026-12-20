@@ -85,6 +85,9 @@ const finishes = {
   Recess: ['glass', '30221c', 0.35],
   'Ivory satin lacquer': ['glass', 'eee9df', 0.3],
   'Recessed grip': ['glass', '9d9182', 0.35],
+  'Pearl ash desk': ['painted-timber', 'ebe8e3', 0.5],
+  'White steel': ['metal', 'cfd1d6', 0.5, 0.32],
+  'Desk fasteners': ['metal', '616366', 0.5, 0.72],
   'Satin chalk': ['painted-timber', 'e5e2da', 0.48],
   'Chalk casing': ['painted-timber', 'eae6da', 0.54],
   'Ivory inset': ['painted-timber', 'd3ccc0', 0.55],
@@ -382,7 +385,10 @@ for (const inputFile of files) {
           v = horizontal ? z : -y;
           // The wood generator runs grain along U. Keep it upright on both
           // sides of every painted door and frame, regardless of authored UVs.
-          if (type === 'painted-timber' && !horizontal) [u, v] = [y, u];
+          // Both desktops run lengthwise along Z, including their long edges.
+          if (name === 'Pearl ash desk') {
+            if (horizontal) [u, v] = [z, x];
+          } else if (type === 'painted-timber' && !horizontal) [u, v] = [y, u];
           if (type === 'planks') {
             u += tile.width * 0.42;
             v += tile.height * 0.59;
