@@ -35,7 +35,7 @@
 
     <link rel="stylesheet" href="/assets/css/style.css?v=1.1">
 
-    <link rel="stylesheet" href="/pages/Prompt-Manager/style.css?v=1.9">
+    <link rel="stylesheet" href="/pages/Prompt-Manager/style.css?v=2.0">
 
     <!-- SortableJS for Touch-Friendly Drag and Drop -->
     <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
@@ -98,16 +98,18 @@
                 </div>
 
                 <div class="mode-toggle-container">
-                    <div class="mode-switch-3">
+                    <div class="mode-switch">
                         <input type="radio" name="mode-select" id="mode-prompt" value="prompt" class="mode-control"
                             checked>
                         <input type="radio" name="mode-select" id="mode-command" value="command" class="mode-control">
                         <input type="radio" name="mode-select" id="mode-link" value="link" class="mode-control">
+                        <input type="radio" name="mode-select" id="mode-product" value="product" class="mode-control">
 
                         <div class="mode-options">
                             <label for="mode-prompt" class="mode-option">Prompts</label>
                             <label for="mode-command" class="mode-option">Commands</label>
                             <label for="mode-link" class="mode-option">Links</label>
+                            <label for="mode-product" class="mode-option">Products</label>
                             <div class="mode-glider"></div>
                         </div>
                     </div>
@@ -179,6 +181,10 @@
                         <div id="main-content-group">
                             <textarea id="prompt-content" rows="4" placeholder="Main Prompt Content..." spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" writingsuggestions="false"></textarea>
                         </div>
+                        <label id="product-price-field" class="hidden">
+                            Price ($)
+                            <input id="product-price" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Optional">
+                        </label>
                         <div id="prompt-code-container" class="hidden dynamic-block-item">
                             <div class="dynamic-block-header">
                                 <label>Optional Code Snippets</label>
@@ -394,8 +400,12 @@
                         <h3>Custom Order</h3>
                         <button id="close-reorder-modal-btn" class="close-btn">&times;</button>
                     </div>
+                    <select id="reorder-target" class="glass-select hidden" aria-label="Choose what to reorder">
+                        <option value="products">Products</option>
+                        <option value="categories">Product categories</option>
+                    </select>
                     <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 20px;">Drag and drop to
-                        rearrange your prompts. Click "Save Order" to persist changes.</p>
+                        rearrange items. Click "Save Order" to persist changes.</p>
 
                     <ul id="reorder-list" class="reorder-list">
                         <!-- Populated via JS -->
@@ -448,6 +458,13 @@
                     <div class="sort-group">
                         <select id="sort-prompts" class="glass-select">
                             <option value="custom">Custom Order</option>
+                            <optgroup id="product-sorts" label="Products" hidden disabled>
+                                <option value="category-custom">Category (Custom Order)</option>
+                                <option value="category-asc">Category (A–Z)</option>
+                                <option value="category-desc">Category (Z–A)</option>
+                                <option value="price-asc">Price (Low to High)</option>
+                                <option value="price-desc">Price (High to Low)</option>
+                            </optgroup>
                             <option value="alpha-asc">Alphabetical (A-Z)</option>
                             <option value="alpha-desc">Alphabetical (Z-A)</option>
                             <option value="created-desc">Created (Newest)</option>
@@ -485,7 +502,7 @@
         </div>
     </main>
 
-    <script type="module" src="/pages/Prompt-Manager/app.js?v=1.9"></script>
+    <script type="module" src="/pages/Prompt-Manager/app.js?v=2.0"></script>
     <div id="toast-container" class="toast-container"></div>
 </body>
 

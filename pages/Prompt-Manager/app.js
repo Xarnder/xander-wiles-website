@@ -184,7 +184,14 @@ let historyItemElementToDelete = null;
 
 let allPromptsData = []; // Store the full list for local filtering
 let knownCategories = {}; // Maps category name to {bg, text}
-let currentMode = 'prompt'; // 'prompt' or 'command'
+let currentMode = 'prompt';
+const modeLabels = { prompt: 'Prompt', command: 'Command', link: 'Link', product: 'Product' };
+const isLinkMode = mode => mode === 'link' || mode === 'product';
+const priceInput = document.getElementById('product-price');
+const priceFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const productSorts = document.getElementById('product-sorts');
+const reorderTarget = document.getElementById('reorder-target');
+const categoryRanks = new Map();
 let selectedCategory = 'all'; // Default filter category
 let currentSort = 'custom'; // Default sort criteria
 let pendingMoves = {}; // Track scheduled reorders: { id: { timeout, startTime, barContainer } }
@@ -310,26 +317,21 @@ modeRadios.forEach(radio => {
 function handleModeChange() {
     console.log(`🔄 Switched to ${currentMode} mode`);
     
-    // Update UI state classes
-    document.body.classList.remove('command-mode-active', 'link-mode-active');
-    if (currentMode === 'command') {
-        document.body.classList.add('command-mode-active');
-    } else if (currentMode === 'link') {
-        document.body.classList.add('link-mode-active');
+    document.body.classList.toggle('command-mode-active', currentMode === 'command');
+    document.body.classList.toggle('link-mode-active', isLinkMode(currentMode));
+    openModalBtn.textContent = '+ New ' + modeLabels[currentMode];
+    searchInput.placeholder = {
+        prompt: 'Search titles and prompt text (Ctrl+K)...',
+        command: 'Search titles, commands, and notes...',
+        link: 'Search names and links...',
+        product: 'Search products and links...'
+    }[currentMode];
+
+    productSorts.hidden = productSorts.disabled = currentMode !== 'product';
+    if (productSorts.disabled && isProductSort(currentSort)) {
+        currentSort = sortSelect.value = 'custom';
     }
-    
-    // Update labels
-    if (currentMode === 'command') {
-        openModalBtn.textContent = '+ New Command';
-        searchInput.placeholder = 'Search titles, commands, and notes...';
-    } else if (currentMode === 'link') {
-        openModalBtn.textContent = '+ New Link';
-        searchInput.placeholder = 'Search names and links...';
-    } else {
-        openModalBtn.textContent = '+ New Prompt';
-        searchInput.placeholder = 'Search titles and prompt text (Ctrl+K)...';
-    }
-    
+
     // Reset filters and search
     searchInput.value = '';
     selectedCategory = 'all';
@@ -520,6 +522,8 @@ if (window.visualViewport) {
 // Central function to adjust modal fields based on mode
 function updateModalUI(mode, isEdit = false) {
     const isNew = !isEdit;
+    priceInput.disabled = mode !== 'product';
+    document.getElementById('product-price-field').classList.toggle('hidden', priceInput.disabled);
     
     if (mode === 'command') {
         modalTitle.textContent = isNew ? "Add New Command" : (isEditing ? "Edit Command" : "Duplicate Command");
@@ -530,10 +534,11 @@ function updateModalUI(mode, isEdit = false) {
         promptCodeContainer.classList.remove('hidden'); 
         document.getElementById('prompt-code').placeholder = "Main command...";
         document.getElementById('prompt-code').required = true;
-    } else if (mode === 'link') {
-        modalTitle.textContent = isNew ? "Add New Link" : (isEditing ? "Edit Link" : "Duplicate Link");
-        submitPromptBtn.textContent = isNew ? "Add Link" : (isEditing ? "Update Link" : "Add Link");
-        document.getElementById('prompt-title').placeholder = "Link Display Name (e.g. My Website)";
+    } else if (isLinkMode(mode)) {
+        const label = modeLabels[mode];
+        modalTitle.textContent = `${isNew ? 'Add New' : (isEditing ? 'Edit' : 'Duplicate')} ${label}`;
+        submitPromptBtn.textContent = `${isEditing ? 'Update' : 'Add'} ${label}`;
+        document.getElementById('prompt-title').placeholder = mode === 'product' ? 'Product name' : 'Link Display Name (e.g. My Website)';
         document.getElementById('prompt-content').required = true;
         document.getElementById('prompt-content').placeholder = "URL (https://...)";
         promptCodeContainer.classList.add('hidden');
@@ -556,6 +561,13 @@ openModalBtn.addEventListener('click', () => {
     currentPromptId = null;
     submitPromptBtn.disabled = false;
     
+    addPromptForm.reset();
+    categoryError.classList.add('hidden');
+    dynamicBlocksContainer.replaceChildren();
+    modalDeleteBtn.classList.add('hidden');
+    modalMetadata.classList.add('hidden');
+    manualCategoryInputs.classList.add('hidden');
+    promptCodeContainer.classList.add('hidden');
     updateModalUI(currentMode, false);
 
     addPromptModal.classList.remove('hidden');
@@ -709,20 +721,29 @@ importStatusModal.addEventListener('click', (e) => {
 });
 
 // Reorder Modal Logic
-const openReorderModal = () => {
-    reorderList.innerHTML = '';
-    
-    // Populate list with current filtered prompts
-    allPromptsData.forEach(item => {
+function populateReorderList() {
+    reorderList.replaceChildren();
+    const entries = reorderTarget.value === 'categories'
+        ? Object.keys(knownCategories).sort(compareCategories).map(name => [name, name])
+        : sortData(promptsInMode(), 'custom').map(item => [item.id, item.data.title]);
+    for (const [id, title] of entries) {
         const li = document.createElement('li');
         li.className = 'reorder-item';
-        li.dataset.id = item.id;
+        li.dataset.id = id;
         li.innerHTML = `
-            <span class="reorder-item-title">${escapeHTML(item.data.title)}</span>
+            <span class="reorder-item-title">${escapeHTML(title)}</span>
             <span class="drag-handle">☰</span>
         `;
         reorderList.appendChild(li);
-    });
+    }
+}
+
+reorderTarget.addEventListener('change', populateReorderList);
+
+const openReorderModal = () => {
+    reorderTarget.classList.toggle('hidden', currentMode !== 'product');
+    reorderTarget.value = 'products';
+    populateReorderList();
 
     // Initialize Sortable
     if (!sortableInstance) {
@@ -753,16 +774,27 @@ saveReorderBtn.addEventListener('click', async () => {
     const items = reorderList.querySelectorAll('.reorder-item');
     const batch = writeBatch(db);
     
-    items.forEach((li, index) => {
-        const promptId = li.dataset.id;
-        const promptRef = doc(db, "prompts", promptId);
-        batch.update(promptRef, { sortOrder: index });
-    });
+    const categories = reorderTarget.value === 'categories';
+    if (categories) {
+        const ranks = new Map(Array.from(items, (li, index) => [li.dataset.id, index]));
+        for (const { id, data } of promptsInMode()) {
+            const categoryOrder = ranks.get(data.category);
+            if (categoryOrder !== undefined && categoryOrder !== data.categoryOrder) {
+                batch.update(doc(db, 'prompts', id), { categoryOrder });
+            }
+        }
+    } else {
+        items.forEach((li, index) => {
+            batch.update(doc(db, 'prompts', li.dataset.id), { sortOrder: index });
+        });
+    }
 
     try {
         saveReorderBtn.disabled = true;
         saveReorderBtn.textContent = 'Saving...';
         await batch.commit();
+        currentSort = sortSelect.value = categories ? 'category-custom' : 'custom';
+        applyFilters();
         console.log("✅ Custom order saved successfully");
         closeReorderModal();
     } catch (err) {
@@ -957,7 +989,7 @@ function openExportModal() {
     });
 
     // Set default scope label
-    const label = currentMode === 'command' ? 'Commands' : (currentMode === 'link' ? 'Links' : 'Prompts');
+    const label = modeLabels[currentMode] + 's';
     exportScopeSelect.options[0].textContent = `Current View (${label})`;
 
     exportOptionsModal.classList.remove('hidden');
@@ -1007,6 +1039,10 @@ function handleExport(format = 'json', scope = 'all', categoryFilter = 'all') {
     // Prepare data
     const exportData = filteredData.map(item => ({
         mode: item.data.mode || 'prompt',
+        ...(item.data.mode === 'product' && {
+            price: item.data.price ?? null,
+            categoryOrder: item.data.categoryOrder ?? null
+        }),
         title: item.data.title,
         category: item.data.category || '',
         content: item.data.content,
@@ -1044,7 +1080,7 @@ function convertToCSV(data) {
     if (data.length === 0) return '';
 
     // Define headers
-    const headers = ['Mode', 'Title', 'Category', 'Main Content', 'Code Snippet', 'Code Title', 'Pinned', 'Additional Blocks'];
+    const headers = ['Mode', 'Title', 'Category', 'Main Content', 'Code Snippet', 'Code Title', 'Pinned', 'Additional Blocks', 'Price (USD)'];
     
     const rows = data.map(item => {
         const blocksStr = item.additionalBlocks.map(b => {
@@ -1060,7 +1096,8 @@ function convertToCSV(data) {
             item.codeSnippet,
             item.codeSnippetTitle || '',
             item.isPinned ? 'Yes' : 'No',
-            blocksStr
+            blocksStr,
+            item.price ?? ''
         ].map(val => {
             // Escape double quotes and wrap in quotes if contains comma/newline
             let s = String(val).replace(/"/g, '""');
@@ -1091,6 +1128,7 @@ importFile.addEventListener('change', (e) => {
             for (const prompt of importedList) {
                 // Check for exact duplicate
                 const isDuplicate = allPromptsData.some(existing => 
+                    (existing.data.mode || 'prompt') === (prompt.mode || 'prompt') &&
                     existing.data.title === prompt.title &&
                     (existing.data.category || '') === (prompt.category || '') &&
                     existing.data.content === prompt.content &&
@@ -1157,6 +1195,10 @@ addPromptForm.addEventListener('submit', async (e) => {
     const categoryBgColor = document.getElementById('category-bg-color').value;
     const categoryTextColor = document.getElementById('category-text-color').value;
     const content = document.getElementById('prompt-content').value;
+    const productFields = currentMode === 'product' ? {
+        price: priceInput.value === '' ? null : priceInput.valueAsNumber,
+        categoryOrder: categoryRanks.get(category) ?? null
+    } : {};
     const code = document.getElementById('prompt-code').value;
     const codeTitle = promptCodeTitleInput ? promptCodeTitleInput.value.trim() : '';
     const additionalBlocks = collectAdditionalBlocks();
@@ -1191,6 +1233,7 @@ addPromptForm.addEventListener('submit', async (e) => {
                 codeSnippetTitle: codeTitle,
                 additionalBlocks: additionalBlocks,
                 mode: currentMode,
+                ...productFields,
                 lastEdited: serverTimestamp()
             };
             
@@ -1216,6 +1259,7 @@ addPromptForm.addEventListener('submit', async (e) => {
                 codeSnippetTitle: codeTitle,
                 additionalBlocks: additionalBlocks,
                 mode: currentMode,
+                ...productFields,
                 userId: auth.currentUser.uid,
                 createdAt: serverTimestamp(),
                 isArchived: false,
@@ -1275,7 +1319,14 @@ function loadPrompts() {
     });
 }
 
+function compareCategories(a, b) {
+    const rankA = categoryRanks.get(a) ?? Infinity;
+    const rankB = categoryRanks.get(b) ?? Infinity;
+    return rankA === rankB ? a.localeCompare(b) : rankA - rankB;
+}
+
 function loadModeSpecificCategories() {
+    categoryRanks.clear();
     knownCategories = {};
     const categoriesSet = new Set();
     
@@ -1283,6 +1334,9 @@ function loadModeSpecificCategories() {
         const itemMode = item.data.mode || 'prompt';
         if (itemMode === currentMode && item.data.category) {
             categoriesSet.add(item.data.category);
+            if (currentMode === 'product' && Number.isInteger(item.data.categoryOrder)) {
+                categoryRanks.set(item.data.category, item.data.categoryOrder);
+            }
             knownCategories[item.data.category] = {
                 bg: item.data.categoryBgColor || item.data.categoryColor || '#0a0514',
                 text: item.data.categoryTextColor || '#ffffff'
@@ -1312,7 +1366,7 @@ function updateCategoryFilter(categories) {
     };
     categoryPills.appendChild(allBtn);
 
-    const sortedCategories = Array.from(categories).sort();
+    const sortedCategories = Array.from(categories).sort(compareCategories);
     sortedCategories.forEach(cat => {
         const btn = document.createElement('button');
         btn.className = `category-pill ${selectedCategory === cat ? 'active' : ''}`;
@@ -1335,8 +1389,7 @@ function updateCategoryFilter(categories) {
 
     // Populate Mobile Select
     mobileCategorySelect.innerHTML = '<option value="all">All Categories</option>';
-    const sorted = Array.from(categories).sort();
-    sorted.forEach(cat => {
+    sortedCategories.forEach(cat => {
         const opt = document.createElement('option');
         opt.value = cat;
         opt.textContent = cat;
@@ -1369,7 +1422,7 @@ function updateModalCategoryDropdown() {
     const currentVal = modalCategorySelect.value;
     modalCategorySelect.innerHTML = '<option value="">No Category</option>';
 
-    const sortedNames = Object.keys(knownCategories).sort();
+    const sortedNames = Object.keys(knownCategories).sort(compareCategories);
     sortedNames.forEach(name => {
         const option = document.createElement('option');
         option.value = name;
@@ -1383,9 +1436,7 @@ function updateModalCategoryDropdown() {
 }
 
 function modeNoun(plural = true) {
-    if (currentMode === 'command') return plural ? 'commands' : 'command';
-    if (currentMode === 'link') return plural ? 'links' : 'link';
-    return plural ? 'prompts' : 'prompt';
+    return modeLabels[currentMode].toLowerCase() + (plural ? 's' : '');
 }
 
 function promptsInMode() {
@@ -1444,7 +1495,7 @@ function findTerm(haystack, term) {
 function collectSearchFields(data) {
     const fields = [];
     if (data.content) {
-        const label = data.mode === 'command' ? 'Notes' : (data.mode === 'link' ? 'Link' : 'Prompt');
+        const label = data.mode === 'command' ? 'Notes' : (isLinkMode(data.mode) ? 'Link' : 'Prompt');
         fields.push({ label, text: String(data.content) });
     }
     if (data.codeSnippetTitle) fields.push({ label: 'Code title', text: String(data.codeSnippetTitle) });
@@ -1727,16 +1778,34 @@ function applyFilters() {
 }
 
 // Sorting Helper Function
-function sortData(prompts) {
+function isProductSort(sort) {
+    return sort.startsWith('price-') || sort.startsWith('category-');
+}
+
+function sortData(prompts, sort = currentSort) {
     const sorted = [...prompts]; // Clone to avoid mutating the original array
 
     sorted.sort((a, b) => {
-        // Universal Rule: Pinned items always stay at the top
+        // Explicit wishlist ordering includes pinned and recently used products.
+        if (isProductSort(sort)) {
+            if (sort.startsWith('price-')) {
+                const hasA = Number.isFinite(a.data.price);
+                const hasB = Number.isFinite(b.data.price);
+                if (!hasA || !hasB) return Number(hasB) - Number(hasA);
+                return (a.data.price - b.data.price) * (sort === 'price-asc' ? 1 : -1);
+            }
+            const left = a.data.category;
+            const right = b.data.category;
+            if (!left || !right) return Number(Boolean(right)) - Number(Boolean(left));
+            if (sort === 'category-custom') return compareCategories(left, right);
+            return left.localeCompare(right) * (sort === 'category-asc' ? 1 : -1);
+        }
+
         if ((b.data.isPinned || false) !== (a.data.isPinned || false)) {
             return (b.data.isPinned || false) - (a.data.isPinned || false);
         }
 
-        switch (currentSort) {
+        switch (sort) {
             case 'alpha-asc':
                 return a.data.title.localeCompare(b.data.title);
             case 'alpha-desc':
@@ -1801,7 +1870,7 @@ function renderPrompts(prompts, searchTerm = '') {
     promptsFeed.innerHTML = '';
 
     if (prompts.length === 0) {
-        const message = currentMode === 'command' ? 'No commands found matching your criteria.' : (currentMode === 'link' ? 'No links found matching your criteria.' : 'No prompts found matching your criteria.');
+        const message = `No ${modeNoun()} found matching your criteria.`;
         promptsFeed.innerHTML = `<div class="glass-card text-center"><p style="color: var(--text-muted);">${message}</p></div>`;
         return;
     }
@@ -1813,7 +1882,7 @@ function renderPrompts(prompts, searchTerm = '') {
     const activePrompts = prompts.filter(p => !isPromptArchived(p));
     
     // 1. Most Recent (Top 4 used, regardless of pin status, but must have been used)
-    const recent = activePrompts
+    const recent = isProductSort(currentSort) ? [] : activePrompts
         .filter(p => p.data.lastUsed)
         .sort((a, b) => (b.data.lastUsed?.toMillis() || 0) - (a.data.lastUsed?.toMillis() || 0))
         .slice(0, 4);
@@ -1822,12 +1891,12 @@ function renderPrompts(prompts, searchTerm = '') {
 
     // 2. Pinned (Remaining pinned items)
     const remainingAfterRecent = activePrompts.filter(p => !recentIds.has(p.id));
-    const pinned = remainingAfterRecent.filter(p => p.data.isPinned);
+    const pinned = isProductSort(currentSort) ? [] : remainingAfterRecent.filter(p => p.data.isPinned);
     
     const pinnedIds = new Set(pinned.map(p => p.id));
 
     // 3. Others (Everything else)
-    const others = remainingAfterRecent.filter(p => !p.data.isPinned);
+    const others = remainingAfterRecent.filter(p => !pinnedIds.has(p.id));
 
     // --- Rendering ---
     
@@ -1855,7 +1924,7 @@ function renderPrompts(prompts, searchTerm = '') {
     if (others.length > 0) {
         // Only show header if there was recent or pinned items, to avoid redundancy when collection is small
         if (recent.length > 0 || pinned.length > 0) {
-            const label = currentMode === 'command' ? 'All Commands' : (currentMode === 'link' ? 'All Links' : 'All Prompts');
+            const label = 'All ' + modeLabels[currentMode] + 's';
             addSectionHeader(label);
         }
         others.forEach(item => createPromptCard(item, searchTerm));
@@ -1961,7 +2030,10 @@ function createPromptCard(item, searchTerm = '') {
     }
 
     const isCommand = (data.mode === 'command');
-    const isLink = (data.mode === 'link');
+    const isLink = isLinkMode(data.mode);
+    const priceTag = data.mode === 'product' && Number.isFinite(data.price)
+        ? `<span class="prompt-tag product-price">${priceFormat.format(data.price)}</span>`
+        : '';
 
     const createdDate = toJsDate(data.createdAt);
     const lastUsedDate = toJsDate(data.lastUsed);
@@ -1990,7 +2062,7 @@ function createPromptCard(item, searchTerm = '') {
             </svg>
         </div>` : '';
     if (isLink && data.content) {
-        contentHTML = `<p class="prompt-text-display link-display" style="margin-top: 10px; line-height: 1.5; color: #06d6a0; font-weight: 500; word-break: break-all;"><a href="${data.content}" target="_blank" rel="noopener noreferrer" style="color: inherit; text-decoration: none;">${highlightSearch(escapeHTML(data.content), searchTerm)}</a></p>`;
+        contentHTML = `<p class="prompt-text-display link-display" style="margin-top: 10px; line-height: 1.5; color: #06d6a0; font-weight: 500; word-break: break-all;"><a href="${escapeHTML(data.content)}" target="_blank" rel="noopener noreferrer" style="color: inherit; text-decoration: none;">${highlightSearch(escapeHTML(data.content), searchTerm)}</a></p>`;
     } else if (data.content && !isLink) {
         contentHTML = `<p class="prompt-text-display ${isCommand ? 'command-notes' : ''}" style="margin-top: 10px; line-height: 1.5; color: var(--text-muted);">${renderContentWithInputs(data.content, searchTerm)}</p>`;
     }
@@ -2002,6 +2074,7 @@ function createPromptCard(item, searchTerm = '') {
                 <h3>${highlightSearch(escapeHTML(data.title || ''), searchTerm, 1)}</h3>
                 ${searchHitHTML}
                 <div class="card-tag-container">
+                    ${priceTag}
                     ${tagHTML}
                     ${timeMetaHTML}
                 </div>
@@ -2029,7 +2102,7 @@ function createPromptCard(item, searchTerm = '') {
                         <path d="M89.62,13.96v7.73h12.19h0.01v0.02c3.85,0.01,7.34,1.57,9.86,4.1c2.5,2.51,4.06,5.98,4.07,9.82h0.02v0.02 v73.27v0.01h-0.02c-0.01,3.84-1.57,7.33-4.1,9.86c-2.51,2.5-5.98,4.06-9.82,4.07v0.02h-0.02h-61.7H40.1v-0.02 c-3.84-0.01-7.34-1.57-9.86-4.1c-2.5-2.51-4.06-5.98-4.07-9.82h-0.02v-0.02V92.51H13.96h-0.01v-0.02c-3.84-0.01-7.34-1.57-9.86-4.1 c-2.5-2.51-4.06-5.98-4.07-9.82H0v-0.02V13.96v-0.01h0.02c0.01-3.85,1.58-7.34,4.1-9.86c2.51-2.5,5.98-4.06,9.82-4.07V0h0.02h61.7 h0.01v0.02c3.85,0.01,7.34,1.57,9.86,4.1c2.5,2.51,4.06,5.98,4.07,9.82h0.02V13.96L89.62,13.96z M79.04,21.69v-7.73v-0.02h0.02 c0-0.91-0.39-1.75-1.01-2.37c-0.61-0.61-1.46-1-2.37-1v0.02h-0.01h-61.7h-0.02v-0.02c-0.91,0-1.75,0.39-2.37,1.01 c-0.61,0.61-1,1.46-1,2.37h0.02v0.01v64.59v0.02h-0.02c0,0.91,0.39,1.75,1.01,2.37c0.61,0.61,1.46,1,2.37,1v-0.02h0.01h12.19V35.65 v-0.01h0.02c0.01-3.85,1.58-7.34,4.1-9.86c2.51-2.5,5.98-4.06,9.82-4.07v-0.02h0.02H79.04L79.04,21.69z M105.18,108.92V35.65v-0.02 h0.02c0-0.91-0.39-1.75-1.01-2.37c-0.61-0.61-1.46-1-2.37-1v0.02h-0.01h-61.7h-0.02v-0.02c-0.91,0-1.75,0.39-2.37,1.01 c-0.61,0.61-1,1.46-1,2.37h0.02v0.01v73.27v0.02h-0.02c0,0.91,0.39,1.75,1.01,2.37c0.61,0.61,1.46,1,2.37,1v-0.02h0.01h61.7h0.02 v0.02c0.91,0,1.75-0.39,2.37-1.01c0.61-0.61,1-1.46,1-2.37h-0.02V108.92L105.18,108.92z" fill="currentColor"/>
                     </svg>
                 </button>
-                <button class="duplicate-btn action-btn" title="Duplicate Prompt">
+                <button class="duplicate-btn action-btn" title="Duplicate ${modeLabels[data.mode] || 'Prompt'}">
                     <svg viewBox="0 0 20 20" class="duplicate-icon-svg" style="width: 18px; height: 18px;">
                         <path fill="currentColor" d="M6 6V2c0-1.1.9-2 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-4v4a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V8c0-1.1.9-2 2-2h4zm2 0h4a2 2 0 0 1 2 2v4h4V2H8v4zM2 8v10h10V8H2zm4 4v-2h2v2h2v2H8v2H6v-2H4v-2h2z"/>
                     </svg>
@@ -2039,12 +2112,12 @@ function createPromptCard(item, searchTerm = '') {
                     ${historyIconSVG}
                 </button>` : ''}
                 ${isLink ? `
-                <button class="action-btn visit-btn" onclick="window.open('${escapeHTML(data.content)}', '_blank')" title="Visit Link">
+                <button class="action-btn visit-btn" title="Visit Link">
                     <svg viewBox="0 0 122.88 115.71" class="shortcut-icon-svg">
                         <path d="M116.56,3.69l-3.84,53.76l-17.69-15c-19.5,8.72-29.96,23.99-30.51,43.77c-17.95-26.98-7.46-50.4,12.46-65.97 L64.96,3L116.56,3.69L116.56,3.69z M28.3,0h14.56v19.67H32.67c-4.17,0-7.96,1.71-10.72,4.47c-2.75,2.75-4.46,6.55-4.46,10.72 l-0.03,46c0.03,4.16,1.75,7.95,4.5,10.71c2.76,2.76,6.56,4.48,10.71,4.48h58.02c4.15,0,7.95-1.72,10.71-4.48 c2.76-2.76,4.48-6.55,4.48-10.71v-6.96h17.01v11.33c0,7.77-3.2,17.04-8.32,22.16c-5.12,5.12-12.21,8.32-19.98,8.32H28.3 c-7.77,0-14.86-3.2-19.98-8.32C3.19,102.26,0,95.18,0,87.41l0.03-59.1C0,20.52,3.19,13.43,8.31,8.31C13.43,3.19,20.51,0,28.3,0 L28.3,0z" fill="currentColor"/>
                     </svg>
                 </button>` : ''}
-                <button class="action-btn edit-btn" title="Edit ${isCommand ? 'Command' : (isLink ? 'Link' : 'Prompt')}">
+                <button class="action-btn edit-btn" title="Edit ${modeLabels[data.mode] || 'Prompt'}">
                     <svg viewBox="0 0 121.48 122.88" class="edit-icon-svg">
                         <path d="M96.84,2.22l22.42,22.42c2.96,2.96,2.96,7.8,0,10.76l-12.4,12.4L73.68,14.62l12.4-12.4 C89.04-0.74,93.88-0.74,96.84,2.22L96.84,2.22z M70.18,52.19L70.18,52.19l0,0.01c0.92,0.92,1.38,2.14,1.38,3.34 c0,1.2-0.46,2.41-1.38,3.34v0.01l-0.01,0.01L40.09,88.99l0,0h-0.01c-0.26,0.26-0.55,0.48-0.84,0.67h-0.01 c-0.3,0.19-0.61,0.34-0.93,0.45c-1.66,0.58-3.59,0.2-4.91-1.12h-0.01l0,0v-0.01c-0.26-0.26-0.48-0.55-0.67-0.84v-0.01 c-0.19-0.3-0.34-0.61-0.45-0.93c-0.58-1.66-0.2-3.59,1.11-4.91v-0.01l30.09-30.09l0,0h0.01c0.92-0.92,2.14-1.38,3.34-1.38 c1.2,0,2.41,0.46,3.34,1.38L70.18,52.19L70.18,52.19L70.18,52.19z M45.48,109.11c-8.98,2.78-17.95,5.55-26.93,8.33 C-2.55,123.97-2.46,128.32,3.3,108l9.07-32v0l-0.03-0.03L67.4,20.9l33.18,33.18l-55.07,55.07L45.48,109.11L45.48,109.11z M18.03,81.66l21.79,21.79c-5.9,1.82-11.8,3.64-17.69,5.45c-13.86,4.27-13.8,7.13-10.03-6.22L18.03,81.66L18.03,81.66z" fill="currentColor"/>
                     </svg>
@@ -2237,10 +2310,14 @@ function createPromptCard(item, searchTerm = '') {
         });
     }
 
+    card.querySelector('.visit-btn')?.addEventListener('click', () => {
+        card.querySelector('.link-display a')?.click();
+    });
+
     // Copy Logic
     const copyBtn = card.querySelector('.copy-btn');
     copyBtn.addEventListener('click', () => {
-        let fullPromptText = "";
+        let fullPromptText = isLink ? data.content : "";
         const allInputValues = [];
         // 1. Handle Main Content (data.content)
         if (data.content && !isLink) {
@@ -2372,7 +2449,8 @@ function createPromptCard(item, searchTerm = '') {
             currentPromptId = null;
             
             const itemMode = data.mode || 'prompt';
-            updateModalUI(itemMode, false); // false because it's a new entry (duplicate)
+            updateModalUI(itemMode, true);
+            priceInput.value = data.price ?? '';
             
             // pre-fill from data
             document.getElementById('prompt-title').value = data.title + " (Copy)";
@@ -2423,19 +2501,7 @@ function createPromptCard(item, searchTerm = '') {
         currentPromptId = id;
         const itemMode = data.mode || 'prompt';
         updateModalUI(itemMode, true);
-        
-        // Sync currentMode to item mode for editing context
-        currentMode = itemMode;
-        document.body.classList.remove('command-mode-active', 'link-mode-active');
-        if (currentMode === 'command') document.body.classList.add('command-mode-active');
-        if (currentMode === 'link') document.body.classList.add('link-mode-active');
-        
-        // Set the correct radio button
-        const targetRadio = document.querySelector(`input[name="mode-select"][value="${currentMode}"]`);
-        if (targetRadio) targetRadio.checked = true;
-
-        openModalBtn.textContent = currentMode === 'command' ? '+ New Command' : (currentMode === 'link' ? '+ New Link' : '+ New Prompt');
-        searchInput.placeholder = currentMode === 'command' ? 'Search titles, commands, and notes...' : (currentMode === 'link' ? 'Search names and links...' : 'Search titles and prompt text (Ctrl+K)...');
+        priceInput.value = data.price ?? '';
 
         document.getElementById('prompt-title').value = data.title;
         
@@ -2452,7 +2518,6 @@ function createPromptCard(item, searchTerm = '') {
         document.getElementById('prompt-content').value = data.content;
         document.getElementById('prompt-code').value = data.codeSnippet || '';
         if (promptCodeTitleInput) promptCodeTitleInput.value = data.codeSnippetTitle || '';
-        document.getElementById('prompt-code').placeholder = itemMode === 'command' ? "Main command..." : (itemMode === 'link' ? "Optional notes..." : "Optional Code Snippets...");
         
         if (data.codeSnippet) {
             promptCodeContainer.classList.remove('hidden');
@@ -3072,6 +3137,7 @@ function saveDraft() {
         bg: document.getElementById('category-bg-color').value,
         text: document.getElementById('category-text-color').value,
         content: document.getElementById('prompt-content').value,
+        price: priceInput.disabled ? '' : priceInput.value,
         code: document.getElementById('prompt-code').value,
         codeTitle: promptCodeTitleInput ? promptCodeTitleInput.value : '',
         blocks: collectAdditionalBlocks()
@@ -3129,7 +3195,7 @@ function checkAndRestoreDraft() {
         return;
     }
     // Simple check if draft is empty
-    if (!data.title && !data.content && !data.code && !data.codeTitle && (!data.blocks || data.blocks.length === 0)) return;
+    if (!data.price && !data.title && !data.content && !data.code && !data.codeTitle && (!data.blocks || data.blocks.length === 0)) return;
     
     // Auto-restore but maybe we should ask? For now let's just do it.
     document.getElementById('prompt-title').value = data.title;
@@ -3151,6 +3217,7 @@ function checkAndRestoreDraft() {
     }
     
     document.getElementById('prompt-content').value = data.content;
+    priceInput.value = data.price ?? '';
     document.getElementById('prompt-code').value = data.code;
     if (promptCodeTitleInput) promptCodeTitleInput.value = data.codeTitle || '';
     
@@ -3179,7 +3246,7 @@ function clearDraft() {
 // Listen for inputs to save draft. Debounced so a large paste is not written
 // again on every character of the title.
 [
-    'prompt-title', 'prompt-category', 'prompt-content', 'prompt-code', 'prompt-code-title'
+    'prompt-title', 'prompt-category', 'prompt-content', 'product-price', 'prompt-code', 'prompt-code-title'
 ].forEach(id => {
     document.getElementById(id).addEventListener('input', () => {
         scheduleDraftSave();

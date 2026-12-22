@@ -2242,12 +2242,12 @@ select:focus {
     }
 }
 
-/* --- Mode Toggle Switch (3-state) --- */
-.mode-switch-3 {
+/* --- Mode Toggle Switch --- */
+.mode-switch {
     position: relative;
     display: flex;
     align-items: center;
-    width: 260px;
+    width: 360px;
     height: 38px;
     background: rgba(255, 255, 255, 0.05);
     border-radius: 20px;
@@ -2284,7 +2284,7 @@ select:focus {
     position: absolute;
     top: 3px;
     left: 3px;
-    width: calc(33.33% - 4px);
+    width: calc((100% - 6px) / 4);
     height: calc(100% - 6px);
     background: linear-gradient(135deg, #7b2cbf, #9d4edd);
     border-radius: 18px;
@@ -2300,18 +2300,53 @@ select:focus {
 }
 
 #mode-command:checked ~ .mode-options .mode-glider {
-    transform: translateX(calc(100% + 2px));
+    transform: translateX(100%);
     background: linear-gradient(135deg, #4361ee, #4cc9f0);
     box-shadow: 0 4px 12px rgba(76, 201, 240, 0.3);
 }
 
 #mode-link:checked ~ .mode-options .mode-glider {
-    transform: translateX(calc(200% + 4px));
+    transform: translateX(200%);
     background: linear-gradient(135deg, #06d6a0, #118ab2);
     box-shadow: 0 4px 12px rgba(6, 214, 160, 0.3);
 }
 
+#mode-product:checked ~ .mode-options .mode-glider {
+    transform: translateX(300%);
+    background: linear-gradient(135deg, #b45309, #be456c);
+    box-shadow: 0 4px 12px rgba(190, 69, 108, 0.3);
+}
+
+#product-price-field {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: fit-content;
+    padding: 6px 12px;
+    margin-bottom: 14px;
+    border-radius: 22px;
+    font-size: 0.85rem;
+}
+
+#product-price-field,
+.prompt-tag.product-price {
+    background: rgba(251, 191, 36, 0.13);
+    border: 1px solid rgba(251, 191, 36, 0.35);
+    color: #fcd58a;
+    font-variant-numeric: tabular-nums;
+}
+
+#product-price {
+    width: 8em;
+    padding: 4px;
+    background: transparent;
+    color: inherit;
+    border: none;
+    font-size: 1rem;
+}
+
 /* Label Colors */
+#mode-product:checked ~ .mode-options label[for="mode-product"],
 #mode-prompt:checked ~ .mode-options label[for="mode-prompt"],
 #mode-command:checked ~ .mode-options label[for="mode-command"],
 #mode-link:checked ~ .mode-options label[for="mode-link"] {
@@ -2357,7 +2392,7 @@ select:focus {
         width: 100%;
     }
 
-    .mode-switch-3 {
+    .mode-switch {
         width: 100%;
     }
 }
@@ -2485,15 +2520,15 @@ select:focus {
         justify-content: center;
     }
 
-    .mode-switch-3 {
+    .mode-switch {
         width: 100%;
-        max-width: 320px;
+        max-width: 380px;
         height: 48px;
         /* Larger for mobile thumbs */
     }
 
     .mode-option {
-        font-size: 0.9rem !important;
+        font-size: clamp(0.6rem, 3vw, 0.85rem);
     }
 
     .mode-glider {
