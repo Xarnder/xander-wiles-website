@@ -85,6 +85,19 @@ const finishes = {
   Recess: ['glass', '30221c', 0.35],
   'Ivory satin lacquer': ['glass', 'eee9df', 0.3],
   'Recessed grip': ['glass', '9d9182', 0.35],
+  'Satin alloy': ['metal', '969ca1', 0.29, 0.82],
+  'Snow laminate': ['glass', 'edece8', 0.5],
+  'Grip rubber': ['glass', '050405', 0.72],
+  'Flush hinge': ['metal', 'd4d6d6', 0.5, 0.5],
+  'Pebble grey': ['metal', '63675c', 0.5],
+  'Chalk white': ['metal', 'e3e0d1', 0.5],
+  Gasket: ['glass', '050606', 0.72],
+  'Handle satin': ['metal', 'adb0a8', 0.5, 0.55],
+  'Atlas charcoal': ['glass', '0a0a0c', 0.5],
+  'Atlas silver': ['metal', 'a3a8b0', 0.23, 0.86],
+  'Atlas tyre': ['glass', '040405', 0.72],
+  'Atlas seat': ['fabric', '1b1c1f', 0.92],
+  'Atlas weave': ['fabric', '24262a', 0.86, 0, 0.65],
   'Pearl ash desk': ['painted-timber', 'ebe8e3', 0.5],
   'White steel': ['metal', 'cfd1d6', 0.5, 0.32],
   'Desk fasteners': ['metal', '616366', 0.5, 0.72],
@@ -433,10 +446,10 @@ for (const inputFile of files) {
     for (let i = 0; i < indices.count; i += 3) {
       const corners = [0, 1, 2].map(j => binary.readUIntLE(base + (i + j) * stride, stride));
       const separate = corners.every(index => {
-        // The glass sits 5 mm behind the bezel at local Z = 68.4 mm.
+        // The glass sits 5 mm behind the bezel at local Z = ±68.4 mm, depending on orientation.
         if (tv) {
           const [, y, z] = vector(positions, index);
-          return y > 0.82 && Math.abs(z - 0.0684) < 0.001;
+          return y > 0.82 && Math.abs(Math.abs(z) - 0.0684) < 0.001;
         }
         const [x, y, z] = vector(positions, index).map((value, axis) => value + scenePosition[axis]);
         return x >= -2.401 && x <= 2.401 && y >= 1.099 && y <= 1.151 && z >= -3.001 && z <= -2.329;
