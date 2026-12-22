@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clone as cloneObject } from 'three/addons/utils/SkeletonUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -30,6 +31,7 @@ const defaultSceneId = 'small-house';
 const sceneButtons = document.querySelectorAll('[data-tour-scene]');
 const state = { assets: [], selected: null, sceneId: defaultSceneId, isDemo: true, removedObject: false, busy: false, exporting: false, generation: 0, transform: 'translate', editing: false, fullscreen: false, walk: false, dragLook: false };
 let pendingSceneId = null;
+let sceneLoad = null;
 let renderer, scene, camera, orbit, transform, walk, bounds, shadow, grid, ground, selectionBox, pivot;
 let gardenCamera = false;
 let resizeObserver, frameRequest, toastTimer, lastTime = 0;
@@ -64,6 +66,7 @@ const editHistory = new EditHistory();
 
 function updateHistoryUI() {
   $('edit-mode').disabled = state.busy || state.exporting || Boolean(transform?.dragging);
+  $('duplicate-object').disabled = $('edit-mode').disabled || state.walk;
   const unavailable = !state.editing || $('edit-mode').disabled || state.walk;
   const drawingHistory = drawing?.active && (drawing.hasDraft || drawing.future.length);
   $('undo-edit').disabled = unavailable || !(drawing?.hasDraft || editHistory.canUndo);
@@ -180,12 +183,13 @@ function releaseAsset(asset) {
   if (!asset.record.assets.size) disposeResources(asset.record);
 }
 
-function addCreatedAssets(roots, { nameForRoot, filename, pivotMode, label }) {
+function addCreatedAssets(roots, { nameForRoot, filename, pivotMode, label, source }) {
   const assets = roots.map(root => {
     const name = nameForRoot();
     root.name = name;
-    const record = collectResources(root);
-    const asset = { id: crypto.randomUUID(), root, meshes: [], record, name, filename, signature: `created:${root.uuid}`, metadata: { pivotMode, objectName: name }, original: captureTransform(root) };
+    // A clone shares mesh data and textures. Release them only after the last copy.
+    const record = source?.record ?? collectResources(root);
+    const asset = { id: crypto.randomUUID(), root, meshes: [], record, name, filename, signature: `created:${root.uuid}`, metadata: { ...source?.metadata, pivotMode, objectName: name }, original: captureTransform(root) };
     root.traverse(mesh => {
       if (!mesh.isMesh) return;
       mesh.userData.tourAssetId = asset.id;
@@ -220,6 +224,23 @@ function addConstruction(roots, kind) {
   });
 }
 
+function duplicateSelected() {
+  const source = state.selected;
+  if (!source || !state.editing || state.fullscreen || drawing.active || $('duplicate-object').disabled) return;
+  const root = cloneObject(source.root);
+  root.visible = true;
+  root.position.x += 0.3;
+  root.position.z += 0.3;
+  const base = source.name.replace(/ \(\d+\)$/, '');
+  $('search').value = '';
+  const [copy] = addCreatedAssets([root], {
+    source, filename: source.filename, pivotMode: source.metadata?.pivotMode,
+    nameForRoot: () => furnitureName(base, state.assets), label: 'Duplicate object',
+  });
+  selectAsset(copy);
+  setTransformMode('translate');
+}
+
 function openCatalogue() {
   if (state.busy || state.exporting || transform.dragging) return;
   if (drawing.hasDraft) return notify('Create or cancel the outline before adding furniture.');
@@ -247,7 +268,7 @@ async function addFurniture(item) {
     });
     pendingResources = null; // The asset now owns these GPU resources.
     $('search').value = '';
-    selectAsset(asset); setTransformMode('translate'); frameBounds(bounds);
+    selectAsset(asset); setTransformMode('translate'); frameScene();
     notify(`${asset.name} added. Drag the Move handles to position it; use Scale or Rotate to adjust it.`, false, 5000);
   } catch (error) {
     if (pendingResources) disposeResources(pendingResources);
@@ -280,14 +301,15 @@ function updateSceneUI() {
   $('scene-badge').textContent = sceneTitle?.toUpperCase() ?? `${state.assets.length} OBJECT${state.assets.length === 1 ? '' : 'S'} · YOUR APARTMENT`;
   $('scene-description').textContent = sceneTitle ? 'A space to explore. Bring your own next.' : 'Separate models. One complete space.';
   for (const button of sceneButtons) {
-    button.setAttribute('aria-pressed', String(state.sceneId === button.dataset.tourScene));
-    button.disabled = state.busy || state.exporting || Boolean(transform?.dragging);
+    const active = (sceneLoad?.id ?? state.sceneId) === button.dataset.tourScene;
+    button.setAttribute('aria-pressed', String(active));
+    button.disabled = (state.busy && (!sceneLoad || active)) || state.exporting || Boolean(transform?.dragging);
   }
   $('empty-state').hidden = state.assets.length > 0 || state.busy || drawing?.active;
   $('new-scene').disabled = $('build-button').disabled = state.busy || state.exporting || Boolean(transform?.dragging);
-  $('furniture-button').disabled = state.busy || state.exporting || Boolean(transform?.dragging);
+  $('sidebar-catalogue').disabled = $('furniture-button').disabled = state.busy || state.exporting || Boolean(transform?.dragging);
   $('restore-all').disabled = !state.assets.length;
-  $('clear-scene').disabled = !state.assets.length;
+  $('clear-scene').disabled = state.busy || !state.assets.length;
   $('fit-scene').disabled = !state.assets.length && !drawing?.active;
   $('top-view').disabled = !state.assets.length && !drawing?.active;
   $('walk-mode').disabled = $('enter-fullscreen').disabled = !state.assets.length;
@@ -379,11 +401,12 @@ function updateSelection() {
 function syncTransformFields(force = false) {
   const asset = state.selected;
   const mode = transformModes[state.transform];
+  $('snap-option').hidden = state.transform !== 'rotate';
   $('transform-label').textContent = mode.label;
   $('transform-help').textContent = mode.help;
   for (const axis of ['x', 'y', 'z']) {
     const input = $(`transform-${axis}`);
-    input.step = mode.step;
+    input.step = state.transform === 'rotate' && $('rotation-snap').checked ? '10' : mode.step;
     input.setAttribute('aria-label', `${mode.property === 'position' ? 'Position' : mode.property === 'scale' ? 'Scale' : 'Rotation'} ${axis.toUpperCase()}${state.transform === 'rotate' ? ' in degrees' : ''}`);
     if (state.transform === 'scale') input.min = '0.01'; else input.removeAttribute('min');
     input.disabled = !asset?.root.visible || state.walk;
@@ -609,7 +632,11 @@ async function importFiles(input) {
 }
 
 async function loadBuiltInScene(id) {
-  if (state.busy || state.exporting) return;
+  if ((state.busy && !sceneLoad) || state.exporting || sceneLoad?.id === id) return;
+  sceneLoad?.controller.abort();
+  const controller = new AbortController();
+  const { signal } = controller;
+  sceneLoad = { id, controller };
   const { title, file, garden: gardenFile, lighting } = builtInScenes[id];
   const generation = ++state.generation;
   setBusy(true, `Opening ${title}`);
@@ -622,7 +649,14 @@ async function loadBuiltInScene(id) {
   try {
     $('load-progress').removeAttribute('value');
     const results = await Promise.allSettled((gardenFile ? [file, gardenFile] : [file]).map(
-      file => loader.loadAsync(new URL(file, import.meta.url).href),
+      async filename => {
+        const url = new URL(filename, import.meta.url);
+        const response = await fetch(url, { signal });
+        if (!response.ok) throw new Error(`Could not load ${filename} (HTTP ${response.status}).`);
+        const bytes = await response.arrayBuffer();
+        signal.throwIfAborted();
+        return loader.parseAsync(bytes, new URL('.', url).href);
+      },
     ));
     const [house, garden] = results;
     if (generation !== state.generation) {
@@ -651,21 +685,23 @@ async function loadBuiltInScene(id) {
         errors.push('The house loaded, but the garden could not be opened.');
       }
     }
-    await graphics.applyLightingPreset(lighting);
+    await graphics.applyLightingPreset(lighting, signal);
+    if (signal.aborted) return;
     loaded = true;
     $('load-progress').value = 1;
   } catch (error) { errors.push(error.message); }
-  finally {
-    setBusy(false);
-    $('loading-state').hidden = true;
-    renderList();
-    updateSceneBounds();
-    updateSceneUI();
-    if (loaded) frameScene(false, true);
-    $('import-errors').hidden = !errors.length;
-    $('import-errors').textContent = errors.join('\n');
-    if (errors.length) notify(errors[0], true, 9000);
-  }
+  // A superseded parser can finish after the next scene has started.
+  if (signal.aborted) return;
+  sceneLoad = null;
+  setBusy(false);
+  $('loading-state').hidden = true;
+  renderList();
+  updateSceneBounds();
+  updateSceneUI();
+  if (loaded) frameScene(false, true);
+  $('import-errors').hidden = !errors.length;
+  $('import-errors').textContent = errors.join('\n');
+  if (errors.length) notify(errors[0], true, 9000);
 }
 
 function shouldConfirmSceneChange() {
@@ -674,8 +710,8 @@ function shouldConfirmSceneChange() {
 }
 
 function requestBuiltInScene(id) {
-  if (state.busy || state.exporting || transform.dragging) return;
-  if (shouldConfirmSceneChange()) {
+  if ((state.busy && !sceneLoad) || state.exporting || transform.dragging) return;
+  if (!sceneLoad && shouldConfirmSceneChange()) {
     pendingSceneId = id;
     $('switch-scene-dialog').showModal();
     return;
@@ -1024,6 +1060,8 @@ function bindUI() {
     if (state.fullscreen && document.fullscreenElement !== $('viewport')) showFullscreen(false);
   });
   $('edit-mode').addEventListener('click', toggleEditMode);
+  $('sidebar-catalogue').addEventListener('click', openCatalogue);
+  $('duplicate-object').addEventListener('click', duplicateSelected);
   $('furniture-button').addEventListener('click', openCatalogue);
   const openDrawing = () => {
     if (state.busy || state.exporting || transform.dragging) return;
@@ -1055,7 +1093,7 @@ function bindUI() {
   $('search').addEventListener('input', renderList);
   $('clear-scene').addEventListener('click', () => { clearScene(); $('import-errors').hidden = true; });
   for (const button of sceneButtons) button.addEventListener('click', () => {
-    if (state.sceneId !== button.dataset.tourScene) requestBuiltInScene(button.dataset.tourScene);
+    if ((sceneLoad?.id ?? state.sceneId) !== button.dataset.tourScene) requestBuiltInScene(button.dataset.tourScene);
   });
   for (const id of ['load-demo', 'empty-demo']) $(id).addEventListener('click', () => requestBuiltInScene(defaultSceneId));
   $('cancel-switch-scene').addEventListener('click', () => $('switch-scene-dialog').close());
@@ -1129,6 +1167,11 @@ function bindUI() {
     }
     if (/INPUT|TEXTAREA|SELECT/.test(event.target.tagName) || event.target.isContentEditable || document.querySelector('dialog[open]')) return;
     if (drawing.handleKey(event)) return;
+    if (state.editing && state.selected && !state.walk && !drawing.active && event.code === 'KeyD' && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      if (!event.repeat) duplicateSelected();
+      return;
+    }
     if (state.editing && !state.walk && !event.altKey && (event.code === 'KeyZ' ||
         (event.code === 'KeyY' && (event.ctrlKey || event.metaKey)))) {
       event.preventDefault();
@@ -1267,6 +1310,10 @@ async function init() {
   scene.add(editorOverlays);
   transform = new TransformControls(camera, renderer.domElement);
   transform.setSize(1);
+  const snap = $('rotation-snap');
+  const applySnap = () => transform.setRotationSnap(snap.checked ? THREE.MathUtils.degToRad(10) : null);
+  applySnap();
+  snap.addEventListener('change', () => { applySnap(); syncTransformFields(); });
   const transformHelper = transform.getHelper();
   transformHelper.traverse(handle => {
     if (handle.isMesh && handle.name === 'XYZ') handle.material.opacity = 1;
@@ -1337,6 +1384,7 @@ async function init() {
   renderer.domElement.addEventListener('webglcontextlost', event => { event.preventDefault(); notify('The graphics connection was lost. Reload the page to continue.', true, 60000); });
   window.addEventListener('pagehide', event => {
     if (event.persisted) { leaveWalk(); return; }
+    sceneLoad?.controller.abort();
     state.generation++; cancelAnimationFrame(frameRequest); resizeObserver.disconnect();
     for (const url of downloadURLs) URL.revokeObjectURL(url);
     downloadURLs.clear();

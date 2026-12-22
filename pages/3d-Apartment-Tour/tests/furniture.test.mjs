@@ -114,3 +114,19 @@ test('adding, editing, undoing and saving furniture retains independent models a
     await writeFile(path.join(process.env.APARTMENT_EXPORT_FIXTURE_DIR,'catalogue-sofas.glb'),Buffer.from(buffer));
   }
 });
+
+test('built-in scenes favour indoor floors and allow a selected small store', () => {
+  const slab = (name, width, y) => {
+    const root = new THREE.Mesh(new THREE.BoxGeometry(width, 0.1, width));
+    root.position.y = y - 0.05;
+    return { name, root };
+  };
+  const lawn = slab('Garden lawn and woodland floor', 30, 0);
+  lawn.metadata = { garden: true };
+  const house = slab('Cube', 8, 0.15);
+  const mattress = slab('Bed_M_Mattress_0', 2, 0.49);
+  near(furnitureAnchor(THREE, [lawn, mattress, house], { preferred: new THREE.Vector3(0, 1, 0) }).y, 0.15);
+  near(furnitureAnchor(THREE, [lawn, house]).y, 0.15);
+  const store = slab('Small store', 0.6, 0.2);
+  near(furnitureAnchor(THREE, [house, store], { selected: store }).y, 0.2);
+});

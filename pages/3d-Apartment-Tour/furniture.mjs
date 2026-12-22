@@ -38,13 +38,18 @@ export function furnitureAnchor(THREE, assets, { preferred, selected, elevation 
   const sceneBox = new THREE.Box3();
   for (const asset of assets) {
     if (!visible(asset.root)) continue;
+    // The built-in garden includes a landscape-sized mesh named "floor".
+    if (asset !== selected && (asset.metadata?.garden || asset.metadata?.exteriorGround)) continue;
     asset.root.updateWorldMatrix(true, true);
     const box = new THREE.Box3().setFromObject(asset.root, true);
     if (box.isEmpty()) continue;
     sceneBox.union(box);
     const size = box.getSize(new THREE.Vector3());
     const namedFloor = /floor|slab/i.test(asset.name || '') && !/lamp|plant/i.test(asset.name || '');
-    if (asset.root.userData.construction?.kind === 'floor' || namedFloor || (size.y < 0.35 && size.x * size.z >= 2)) {
+    const room = /^(main room|entrance hall|kitchen|bathroom|small store|large store)$/i.test(asset.name);
+    const slab = size.y < 0.35 && (room || size.x * size.z >= 2) &&
+      !asset.root.userData.furniture_catalogue && !/mattress|blanket|rug/i.test(asset.name);
+    if (asset.root.userData.construction?.kind === 'floor' || namedFloor || slab) {
       candidates.push({ asset, box, distance: box.distanceToPoint(preferred) });
     }
   }

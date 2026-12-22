@@ -205,7 +205,7 @@ export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, ed
     }
     refreshLighting();
   }
-  async function applyLightingPreset(name) {
+  async function applyLightingPreset(name, signal) {
     const preset = lightingPresets[name];
     if (!preset) return;
     const generation = ++environmentGeneration;
@@ -218,7 +218,7 @@ export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, ed
           const texture = base === 'day'
             ? preparePanorama(await new RGBELoader().loadAsync(dayPanorama.href), THREE.LinearSRGBColorSpace)
             : preparePanorama(await new THREE.TextureLoader().loadAsync(cityPanorama.href), THREE.SRGBColorSpace);
-          if (generation !== environmentGeneration) { texture.dispose(); return; }
+          if (signal?.aborted || generation !== environmentGeneration) { texture.dispose(); return; }
           presetTextures.set(base, texture);
         }
         if (!presetTextures.has(name)) {
@@ -230,7 +230,7 @@ export function setupGraphics({ renderer, scene, camera, orbit, sun, ambient, ed
       uploadedEnvironment = null;
       $('env-file').value = '';
     } catch {
-      if (generation === environmentGeneration) {
+      if (!signal?.aborted && generation === environmentGeneration) {
         $('lighting-preset').value = Object.keys(lightingPresets).find(key => lightingPresets[key] === activeLighting) ?? 'custom';
         notify('Could not load the selected lighting preset.', true);
       }

@@ -52,6 +52,7 @@
       <aside id="sidebar" class="sidebar" aria-label="Scene objects" hidden>
         <div class="sidebar-heading"><div><span class="eyebrow">YOUR SCENE</span><h2 id="scene-title">Small House Version 3</h2></div><span id="asset-count" class="count">0</span><button id="sidebar-close" class="icon-button" type="button" aria-label="Close objects">×</button></div>
         <p id="scene-description" class="sidebar-description">A space to explore. Bring your own next.</p>
+        <button id="sidebar-catalogue" class="button primary" type="button" aria-haspopup="dialog" aria-controls="catalogue-dialog" data-edit-only hidden>＋ Add from catalogue</button>
         <div class="import-zone" id="import-zone" data-edit-only hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M4 15v5h16v-5"/></svg>
           <button id="choose-files" type="button">Choose GLB files</button>
@@ -240,13 +241,14 @@
             <button data-transform="rotate" type="button" aria-pressed="false" title="Rotate (R)">Rotate</button>
           </div>
           <p id="transform-help" class="transform-help">Drag an arrow to move along an axis, or a square to move across a plane.</p>
+          <label id="snap-option" hidden><input id="rotation-snap" type="checkbox" checked> Snap rotation to 10°</label>
           <fieldset class="transform-fields">
             <legend id="transform-label">Position</legend>
             <div class="coordinates"><label class="axis-x">X<input id="transform-x" aria-label="Position X" type="number" step="0.01"></label><label class="axis-y">Y<input id="transform-y" aria-label="Position Y" type="number" step="0.01"></label><label class="axis-z">Z<input id="transform-z" aria-label="Position Z" type="number" step="0.01"></label></div>
           </fieldset>
           <p class="transform-shortcuts"><kbd>G</kbd> Move <kbd>S</kbd> Scale <kbd>R</kbd> Rotate</p>
           <p id="pivot-description" class="pivot-description">Original Blender pivot</p>
-          <div class="inspector-actions"><button id="focus-object" class="button subtle" type="button">Focus</button><button id="reset-object" class="button subtle" type="button">Restore</button><button id="remove-object" class="button quiet danger" type="button">Remove</button></div>
+          <div class="inspector-actions"><button id="duplicate-object" class="button primary" type="button" title="Duplicate (D)" aria-keyshortcuts="D Control+D Meta+D">Duplicate</button><button id="focus-object" class="button subtle" type="button">Focus</button><button id="reset-object" class="button subtle" type="button">Restore</button><button id="remove-object" class="button quiet danger" type="button">Remove</button></div>
         </section>
 
         <div class="viewport-bottom"><div class="navigation-controls" role="group" aria-label="Navigation mode"><button id="orbit-mode" class="active" type="button" aria-pressed="true">Orbit</button><button id="walk-mode" type="button" aria-pressed="false">Walk</button></div><p id="navigation-hint">Drag to orbit <span>·</span> Scroll to zoom</p><button id="furniture-button" class="button primary furniture-button" type="button" aria-haspopup="dialog" aria-controls="catalogue-dialog" disabled data-edit-only hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6M5 17v3m14-3v3M4 10a2 2 0 0 1 2 2v2h12v-2a2 2 0 1 1 4 0v5H2v-5a2 2 0 0 1 2-2Z"/></svg>Furniture</button><span class="axis-label" title="Three.js uses Y as the vertical axis">Y UP</span></div>
@@ -345,7 +347,7 @@
       </details>
       <details class="help-step">
         <summary>4. Edit, save and reopen a scene</summary>
-        <p>Choose <strong>Enable edit mode</strong>, then use <strong>Move / Scale / Rotate</strong> handles or enter exact values. Use <strong>Undo</strong> and <strong>Redo</strong> beside the mode button. Shortcuts: <strong>G / S / R</strong> for modes, <strong>Z</strong> to undo, and <strong>Shift+Z</strong> to redo. <strong>Restore</strong> resets the selected object.</p>
+        <p>Choose <strong>Enable edit mode</strong>, then use <strong>Move / Scale / Rotate</strong> handles or enter exact values. Choose <strong>Duplicate</strong> or press <strong>D</strong> to move a copy independently. Rotation handles snap every 10°. Uncheck <strong>Snap rotation to 10°</strong> for free rotation or enter an exact angle. Use <strong>Undo</strong> and <strong>Redo</strong> beside the mode button. Shortcuts: <strong>G / S / R</strong> for modes, <strong>Z</strong> to undo, and <strong>Shift+Z</strong> to redo. <strong>Restore</strong> resets the selected object.</p>
         <ol>
           <li>Choose <strong>Save scene · Save GLB</strong> to download the edited layout as one file, keeping the objects separate.</li>
           <li>To reopen it here, use <strong>Clear</strong> to replace your current layout, then <strong>Import models</strong> and select the saved GLB. Its objects remain individually editable.</li>
@@ -361,7 +363,7 @@
       </details>
       <details class="help-step">
         <summary>6. Furnish your room</summary>
-        <p>Choose <strong>Furniture</strong> at the bottom of the view. Search or filter the catalogue, then click a piece to add it. You can add multiple copies. The new piece is selected with <strong>Move</strong> handles ready; use <strong>Scale / Rotate</strong> or the numeric fields to adjust it.</p>
+        <p>In any scene, including Flat 11 and Small House, choose <strong>Add from catalogue</strong> in Objects or <strong>Furniture</strong> below the view. Search or filter the catalogue, then click a piece to add it. You can add multiple copies. The new piece is selected with <strong>Move</strong> handles ready; use <strong>Scale / Rotate</strong> or the numeric fields to adjust it.</p>
         <p>Furniture starts on a nearby floor, or at the current drawing level in an empty scene. Select a floor first to furnish that level. Wall pieces start at the height shown in the catalogue; move them against your wall. <strong>Z / Shift+Z</strong> undo and redo additions and edits. Furniture is included in <strong>Save scene</strong> and remains individually editable when reopened.</p>
       </details>
       <details class="help-step">

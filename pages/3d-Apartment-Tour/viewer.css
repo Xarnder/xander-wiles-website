@@ -628,16 +628,22 @@ body:has(.tour-app.is-fullscreen) {
   font-size:.7rem;
   color:var(--muted);
   margin-top:10px!important}
-.inspector-actions {
+#snap-option {
   display:flex;
+  align-items:center;
+  gap:6px;
+  margin:10px 0;
+  font-size:.85rem;
+  cursor:pointer}
+.inspector-actions {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
   gap:6px;
   margin-top:16px}
 .inspector-actions .button {
   padding:8px 10px;
   font-size:.76rem!important;
   min-height:34px}
-.inspector-actions .subtle {
-  flex:1}
 .danger:hover {
   color:var(--danger);
   background:var(--danger-bg)}
