@@ -222,6 +222,7 @@ body {
 
 /* --- Forms & Inputs --- */
 input[type="text"],
+#product-image,
 textarea {
     width: 100%;
     background: rgba(0, 0, 0, 0.3);
@@ -2317,6 +2318,53 @@ select:focus {
     box-shadow: 0 4px 12px rgba(190, 69, 108, 0.3);
 }
 
+#product-details {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+}
+
+#product-status:not(:empty), #image-error:not(.hidden) {
+    display: block;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    margin: -6px 0 14px;
+}
+
+.product-image-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+#product-image {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+}
+
+.product-photo {
+    width: clamp(48px, 8vw, 82px);
+    aspect-ratio: 1;
+    object-fit: contain;
+    border-radius: 12px;
+    background: white;
+    flex: none;
+}
+
+#product-currency {
+    width: 4em;
+    padding: 4px;
+    border: 1px solid var(--glass-border);
+    border-radius: 8px;
+    background: rgba(0,0,0,0.25);
+    color: inherit;
+    text-align: center;
+    text-transform: uppercase;
+}
+
 #product-price-field {
     display: flex;
     align-items: center;
@@ -2337,7 +2385,7 @@ select:focus {
 }
 
 #product-price {
-    width: 8em;
+    width: min(7em, 28vw);
     padding: 4px;
     background: transparent;
     color: inherit;

@@ -35,7 +35,7 @@
 
     <link rel="stylesheet" href="/assets/css/style.css?v=1.1">
 
-    <link rel="stylesheet" href="/pages/Prompt-Manager/style.css?v=2.0">
+    <link rel="stylesheet" href="/pages/Prompt-Manager/style.css?v=2.1">
 
     <!-- SortableJS for Touch-Friendly Drag and Drop -->
     <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
@@ -180,11 +180,20 @@
                         </div>
                         <div id="main-content-group">
                             <textarea id="prompt-content" rows="4" placeholder="Main Prompt Content..." spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" writingsuggestions="false"></textarea>
+                            <p id="product-status" role="status"></p>
                         </div>
-                        <label id="product-price-field" class="hidden">
-                            Price ($)
-                            <input id="product-price" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Optional">
-                        </label>
+                        <fieldset id="product-details" class="hidden" disabled>
+                            <div class="product-image-row">
+                                <img id="product-preview" class="product-photo hidden" alt="Product preview" referrerpolicy="no-referrer">
+                                <input type="url" id="product-image" aria-label="Product image URL" placeholder="Image URL (optional)" pattern="https?://.+" title="Use an http or https image URL">
+                            </div>
+                            <small id="image-error" class="hidden">Image unavailable. Try another image URL or clear the field.</small>
+                            <div id="product-price-field">
+                                <label for="product-price">Price</label>
+                                <input id="product-price" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Optional">
+                                <input id="product-currency" aria-label="Currency code" title="Three-letter currency code" pattern="[A-Za-z]{3}" maxlength="3" value="USD" required>
+                            </div>
+                        </fieldset>
                         <div id="prompt-code-container" class="hidden dynamic-block-item">
                             <div class="dynamic-block-header">
                                 <label>Optional Code Snippets</label>
@@ -502,7 +511,7 @@
         </div>
     </main>
 
-    <script type="module" src="/pages/Prompt-Manager/app.js?v=2.0"></script>
+    <script type="module" src="/pages/Prompt-Manager/app.js?v=2.1"></script>
     <div id="toast-container" class="toast-container"></div>
 </body>
 

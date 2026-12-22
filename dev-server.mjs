@@ -68,6 +68,12 @@ async function handleApiRequest(req, res, apiFile) {
         }
         const bodyBuffer = Buffer.concat(bodyChunks);
 
+        if (apiFile === 'product-preview.js') {
+            try { req.body = JSON.parse(bodyBuffer.toString()); }
+            catch { req.body = {}; }
+            return await handler(req, res);
+        }
+
         const protocol = req.headers['x-forwarded-proto'] || 'http';
         const url = new URL(req.url, `${protocol}://${req.headers.host || 'localhost'}`);
         const webHeaders = new Headers();
@@ -154,6 +160,9 @@ const server = http.createServer(async (req, res) => {
     const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     const pathname = parsedUrl.pathname;
 
+    if (pathname === '/api/product-preview') {
+        return handleApiRequest(req, res, 'product-preview.js');
+    }
     if (pathname === '/api/markdown-gemini' || pathname === '/api/markdown-gemini.js') {
         return handleApiRequest(req, res, 'markdown-gemini.js');
     }

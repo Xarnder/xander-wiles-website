@@ -9,7 +9,10 @@
     "seed:home-design": "node pages/Home-Design/scripts/seed-firestore.mjs"
   },
   "dependencies": {
-    "dotenv": "^16.4.5"
+    "dotenv": "^16.4.5",
+    "htmlparser2": "^10.1.0",
+    "ipaddr.js": "^2.5.0",
+    "jose": "^6.3.1"
   },
   "devDependencies": {
     "firebase-admin": "^14.1.0"

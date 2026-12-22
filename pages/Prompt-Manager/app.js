@@ -188,7 +188,18 @@ let currentMode = 'prompt';
 const modeLabels = { prompt: 'Prompt', command: 'Command', link: 'Link', product: 'Product' };
 const isLinkMode = mode => mode === 'link' || mode === 'product';
 const priceInput = document.getElementById('product-price');
-const priceFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const productDetails = document.getElementById('product-details');
+const productStatus = document.getElementById('product-status');
+const productImage = document.getElementById('product-image');
+const currencyInput = document.getElementById('product-currency');
+const imagePreview = document.getElementById('product-preview');
+const imageError = document.getElementById('image-error');
+const titleInput = document.getElementById('prompt-title');
+const productInputs = { title: titleInput, imageUrl: productImage, price: priceInput, currency: currencyInput };
+const manuallyEdited = new Set();
+const suggestedFields = new Set();
+let lookupController;
+let lookupTimer;
 const productSorts = document.getElementById('product-sorts');
 const reorderTarget = document.getElementById('reorder-target');
 const categoryRanks = new Map();
@@ -519,11 +530,110 @@ if (window.visualViewport) {
     window.visualViewport.addEventListener('scroll', requestAddModalViewportSync);
 }
 
+function productUrl(value) {
+    try {
+        const url = new URL(value);
+        if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href;
+    } catch { /* Incomplete URL */ }
+    return '';
+}
+
+function formatProductPrice(data) {
+    const currency = /^[a-z]{3}$/i.test(data.currency || '') ? data.currency : 'USD';
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(data.price);
+}
+
+function previewImage() {
+    const src = productUrl(productImage.value);
+    imageError.classList.add('hidden');
+    imagePreview.classList.add('hidden');
+    if (src) imagePreview.src = src;
+    else imagePreview.removeAttribute('src');
+}
+
+imagePreview.onload = () => imagePreview.classList.remove('hidden');
+imagePreview.onerror = () => imageError.classList.toggle('hidden', !productImage.value);
+
+function fillProductDetails(data) {
+    priceInput.value = data.price ?? '';
+    currencyInput.value = data.currency || 'USD';
+    productImage.value = productUrl(data.imageUrl);
+    previewImage();
+}
+
+function cancelLookup() {
+    clearTimeout(lookupTimer);
+    lookupController?.abort();
+    productStatus.textContent = '';
+}
+
+for (const field of Object.values(productInputs)) {
+    field.addEventListener('input', () => {
+        if (currentMode !== 'product') return;
+        manuallyEdited.add(field);
+        suggestedFields.delete(field);
+        if (field === productImage) previewImage();
+    });
+}
+
+async function lookupProduct(url) {
+    lookupController = new AbortController();
+    const { signal } = lookupController;
+    productStatus.textContent = 'Looking up product details…';
+    try {
+        const token = await auth.currentUser.getIdToken();
+        if (signal.aborted) return;
+        const response = await fetch('/api/product-preview', {
+            method: 'POST', signal,
+            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url })
+        });
+        if (!response.ok) throw Error('Lookup unavailable');
+        const details = await response.json();
+        if (signal.aborted) return;
+        let filled = 0;
+        for (const [key, field] of Object.entries(productInputs)) {
+            if (manuallyEdited.has(field) || details[key] == null || details[key] === '') continue;
+            if (key === 'currency' && (manuallyEdited.has(priceInput) || details.price == null)) continue;
+            suggestedFields.add(field);
+            field.value = details[key];
+            if (key !== 'currency') filled++;
+        }
+        autoResizeTextarea(titleInput);
+        previewImage();
+        scheduleDraftSave();
+        productStatus.textContent = filled ? 'Check the details below. You can edit any field.' :
+            'No new details found. You can enter them manually.';
+    } catch {
+        if (!signal.aborted) productStatus.textContent = 'Couldn’t load product details. You can enter them manually.';
+    }
+}
+
+promptContentArea.addEventListener('input', event => {
+    if (currentMode !== 'product') return;
+    cancelLookup();
+    // Drop previous suggestions when the link changes, keeping user edits.
+    for (const field of suggestedFields) {
+        if (field === currencyInput && manuallyEdited.has(priceInput)) continue;
+        field.value = field === currencyInput ? 'USD' : '';
+    }
+    suggestedFields.clear();
+    previewImage();
+    const url = productUrl(promptContentArea.value.trim());
+    if (url) lookupTimer = setTimeout(() => lookupProduct(url), event.inputType === 'insertFromPaste' ? 0 : 650);
+});
+
 // Central function to adjust modal fields based on mode
 function updateModalUI(mode, isEdit = false) {
     const isNew = !isEdit;
-    priceInput.disabled = mode !== 'product';
-    document.getElementById('product-price-field').classList.toggle('hidden', priceInput.disabled);
+    cancelLookup();
+    manuallyEdited.clear();
+    suggestedFields.clear();
+    productDetails.disabled = mode !== 'product';
+    productDetails.classList.toggle('hidden', productDetails.disabled);
+    const linkGroup = document.getElementById('main-content-group');
+    if (mode === 'product') addPromptForm.prepend(linkGroup);
+    else productDetails.before(linkGroup);
     
     if (mode === 'command') {
         modalTitle.textContent = isNew ? "Add New Command" : (isEditing ? "Edit Command" : "Duplicate Command");
@@ -540,7 +650,7 @@ function updateModalUI(mode, isEdit = false) {
         submitPromptBtn.textContent = `${isEditing ? 'Update' : 'Add'} ${label}`;
         document.getElementById('prompt-title').placeholder = mode === 'product' ? 'Product name' : 'Link Display Name (e.g. My Website)';
         document.getElementById('prompt-content').required = true;
-        document.getElementById('prompt-content').placeholder = "URL (https://...)";
+        promptContentArea.placeholder = mode === 'product' ? 'Paste a product link to fill in details…' : 'URL (https://...)';
         promptCodeContainer.classList.add('hidden');
         document.getElementById('prompt-code').placeholder = "Optional notes...";
         document.getElementById('prompt-code').required = false;
@@ -584,12 +694,13 @@ openModalBtn.addEventListener('click', () => {
     }
     
     // Draft restoration check
+    if (currentMode === 'product') fillProductDetails({});
     checkAndRestoreDraft();
     updateCategoryTagPreview();
 
     setTimeout(() => {
         const titleEl = document.getElementById('prompt-title');
-        titleEl.focus();
+        (currentMode === 'product' && !promptContentArea.value ? promptContentArea : titleEl).focus();
         autoResizeTextarea(titleEl);
         autoResizeTextarea(document.getElementById('prompt-category'));
         autoResizeTextarea(document.getElementById('prompt-content'));
@@ -675,6 +786,7 @@ addNegativePromptBtn.addEventListener('click', () => {
 });
 
 function closeAddPromptModal() {
+    cancelLookup();
     flushDraftSave();
     addPromptModal.classList.add('hidden');
     releaseAddModalViewport();
@@ -1041,6 +1153,8 @@ function handleExport(format = 'json', scope = 'all', categoryFilter = 'all') {
         mode: item.data.mode || 'prompt',
         ...(item.data.mode === 'product' && {
             price: item.data.price ?? null,
+            currency: item.data.currency || 'USD',
+            imageUrl: item.data.imageUrl || '',
             categoryOrder: item.data.categoryOrder ?? null
         }),
         title: item.data.title,
@@ -1080,7 +1194,7 @@ function convertToCSV(data) {
     if (data.length === 0) return '';
 
     // Define headers
-    const headers = ['Mode', 'Title', 'Category', 'Main Content', 'Code Snippet', 'Code Title', 'Pinned', 'Additional Blocks', 'Price (USD)'];
+    const headers = ['Mode', 'Title', 'Category', 'Main Content', 'Code Snippet', 'Code Title', 'Pinned', 'Additional Blocks', 'Price', 'Currency', 'Image URL'];
     
     const rows = data.map(item => {
         const blocksStr = item.additionalBlocks.map(b => {
@@ -1097,7 +1211,9 @@ function convertToCSV(data) {
             item.codeSnippetTitle || '',
             item.isPinned ? 'Yes' : 'No',
             blocksStr,
-            item.price ?? ''
+            item.price ?? '',
+            item.currency || '',
+            item.imageUrl || ''
         ].map(val => {
             // Escape double quotes and wrap in quotes if contains comma/newline
             let s = String(val).replace(/"/g, '""');
@@ -1188,15 +1304,23 @@ onAuthStateChanged(auth, (user) => {
 // Add Prompt Logic
 addPromptForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    cancelLookup();
     console.log("Adding/Updating prompt in database...");
 
     const title = document.getElementById('prompt-title').value;
     const category = document.getElementById('prompt-category').value;
     const categoryBgColor = document.getElementById('category-bg-color').value;
     const categoryTextColor = document.getElementById('category-text-color').value;
-    const content = document.getElementById('prompt-content').value;
+    const content = currentMode === 'product' ? promptContentArea.value.trim() : promptContentArea.value;
+    if (currentMode === 'product' && !productUrl(content)) {
+        productStatus.textContent = 'Enter a product URL starting with https:// or http://.';
+        promptContentArea.focus();
+        return;
+    }
     const productFields = currentMode === 'product' ? {
         price: priceInput.value === '' ? null : priceInput.valueAsNumber,
+        currency: currencyInput.value.toUpperCase(),
+        imageUrl: productUrl(productImage.value),
         categoryOrder: categoryRanks.get(category) ?? null
     } : {};
     const code = document.getElementById('prompt-code').value;
@@ -2032,7 +2156,7 @@ function createPromptCard(item, searchTerm = '') {
     const isCommand = (data.mode === 'command');
     const isLink = isLinkMode(data.mode);
     const priceTag = data.mode === 'product' && Number.isFinite(data.price)
-        ? `<span class="prompt-tag product-price">${priceFormat.format(data.price)}</span>`
+        ? `<span class="prompt-tag product-price">${formatProductPrice(data)}</span>`
         : '';
 
     const createdDate = toJsDate(data.createdAt);
@@ -2450,7 +2574,7 @@ function createPromptCard(item, searchTerm = '') {
             
             const itemMode = data.mode || 'prompt';
             updateModalUI(itemMode, true);
-            priceInput.value = data.price ?? '';
+            if (itemMode === 'product') fillProductDetails(data);
             
             // pre-fill from data
             document.getElementById('prompt-title').value = data.title + " (Copy)";
@@ -2501,7 +2625,7 @@ function createPromptCard(item, searchTerm = '') {
         currentPromptId = id;
         const itemMode = data.mode || 'prompt';
         updateModalUI(itemMode, true);
-        priceInput.value = data.price ?? '';
+        if (itemMode === 'product') fillProductDetails(data);
 
         document.getElementById('prompt-title').value = data.title;
         
@@ -2603,6 +2727,16 @@ function createPromptCard(item, searchTerm = '') {
         }, 100);
     });
 
+    if (data.mode === 'product' && productUrl(data.imageUrl)) {
+        const photo = new Image();
+        photo.className = 'product-photo';
+        photo.alt = '';
+        photo.loading = 'lazy';
+        photo.referrerPolicy = 'no-referrer';
+        photo.onerror = () => photo.remove();
+        photo.src = data.imageUrl;
+        card.querySelector('.card-header-main').prepend(photo);
+    }
     promptsFeed.appendChild(card);
 }
 
@@ -3137,7 +3271,13 @@ function saveDraft() {
         bg: document.getElementById('category-bg-color').value,
         text: document.getElementById('category-text-color').value,
         content: document.getElementById('prompt-content').value,
-        price: priceInput.disabled ? '' : priceInput.value,
+        ...(currentMode === 'product' && {
+            price: priceInput.value,
+            currency: currencyInput.value,
+            imageUrl: productImage.value,
+            editedFields: Object.keys(productInputs).filter(key => manuallyEdited.has(productInputs[key])),
+            suggestedFields: Object.keys(productInputs).filter(key => suggestedFields.has(productInputs[key]))
+        }),
         code: document.getElementById('prompt-code').value,
         codeTitle: promptCodeTitleInput ? promptCodeTitleInput.value : '',
         blocks: collectAdditionalBlocks()
@@ -3195,7 +3335,7 @@ function checkAndRestoreDraft() {
         return;
     }
     // Simple check if draft is empty
-    if (!data.price && !data.title && !data.content && !data.code && !data.codeTitle && (!data.blocks || data.blocks.length === 0)) return;
+    if (!data.imageUrl && !data.price && !data.title && !data.content && !data.code && !data.codeTitle && (!data.blocks || data.blocks.length === 0)) return;
     
     // Auto-restore but maybe we should ask? For now let's just do it.
     document.getElementById('prompt-title').value = data.title;
@@ -3217,7 +3357,13 @@ function checkAndRestoreDraft() {
     }
     
     document.getElementById('prompt-content').value = data.content;
-    priceInput.value = data.price ?? '';
+    if (currentMode === 'product') {
+        fillProductDetails(data);
+        for (const [key, field] of Object.entries(productInputs)) {
+            if (data.editedFields?.includes(key)) manuallyEdited.add(field);
+            if (data.suggestedFields?.includes(key)) suggestedFields.add(field);
+        }
+    }
     document.getElementById('prompt-code').value = data.code;
     if (promptCodeTitleInput) promptCodeTitleInput.value = data.codeTitle || '';
     
@@ -3246,7 +3392,7 @@ function clearDraft() {
 // Listen for inputs to save draft. Debounced so a large paste is not written
 // again on every character of the title.
 [
-    'prompt-title', 'prompt-category', 'prompt-content', 'product-price', 'prompt-code', 'prompt-code-title'
+    'prompt-title', 'prompt-category', 'prompt-content', 'product-price', 'product-image', 'product-currency', 'prompt-code', 'prompt-code-title'
 ].forEach(id => {
     document.getElementById(id).addEventListener('input', () => {
         scheduleDraftSave();
