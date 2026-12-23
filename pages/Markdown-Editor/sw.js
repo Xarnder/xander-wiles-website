@@ -1,4 +1,4 @@
-const CACHE_NAME = 'md-editor-shell-v225';
+const CACHE_NAME = 'md-editor-shell-v226';
 const OWNED_PREFIX = 'md-editor-shell-';
 
 const ASSETS = [

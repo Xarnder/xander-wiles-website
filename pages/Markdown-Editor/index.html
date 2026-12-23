@@ -136,7 +136,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Archivo+Black&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=ai-full-height-1">
+    <link rel="stylesheet" href="style.css?v=ai-drag-1">
     <style>
         /* iOS paints a system-blue focus ring on <dialog showModal()>. Force greyscale in OLED. */
         html[data-theme="oled"] #saving-dialog,
@@ -1149,7 +1149,13 @@
                 </label>
                 <div class="ai-gap">
                     <div class="ai-context" role="region" aria-label="Lines before insertion" tabindex="0"></div>
-                    <strong>New lines go here</strong>
+                    <div class="ai-marker" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Insertion point" aria-valuemin="0">
+                        <svg viewBox="0 0 20 16" width="20" height="16" aria-hidden="true">
+                            <path d="M3 5h14M3 11h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                        </svg>
+                        <span>Drag to place new lines</span>
+                    </div>
+                    <div class="ai-drop-line" aria-hidden="true" hidden><span></span></div>
                     <div class="ai-context" role="region" aria-label="Lines after insertion" tabindex="0"></div>
                     <span class="sr-only" aria-live="polite"></span>
                 </div>
