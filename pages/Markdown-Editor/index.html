@@ -136,7 +136,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Archivo+Black&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=ai-sheet-1">
+    <link rel="stylesheet" href="style.css?v=ai-full-height-1">
     <style>
         /* iOS paints a system-blue focus ring on <dialog showModal()>. Force greyscale in OLED. */
         html[data-theme="oled"] #saving-dialog,
@@ -1147,10 +1147,11 @@
                     <input type="number" min="0" step="1" required inputmode="numeric" enterkeyhint="done" aria-describedby="ai-place-error">
                     <span></span>
                 </label>
-                <div class="ai-gap" aria-live="polite" aria-atomic="true">
-                    <div class="ai-source-line"><span></span><code></code></div>
+                <div class="ai-gap">
+                    <div class="ai-context" role="region" aria-label="Lines before insertion" tabindex="0"></div>
                     <strong>New lines go here</strong>
-                    <div class="ai-source-line"><span></span><code></code></div>
+                    <div class="ai-context" role="region" aria-label="Lines after insertion" tabindex="0"></div>
+                    <span class="sr-only" aria-live="polite"></span>
                 </div>
                 <p id="ai-place-error" role="status"></p>
                 <div class="ai-gap-steps" role="group" aria-label="Move insertion point">

@@ -8605,23 +8605,32 @@ input[type="range"].file-color-hue::-moz-range-thumb { background: #fff; border-
 #ai-place-dialog {
     --picker-height: 100dvh;
     --picker-padding: clamp(14px, 4.5vw, 22px);
-    width: min(92vw, 470px);
+    position: fixed;
+    inset: var(--picker-top, 0px) 0 auto;
+    margin: 0 auto;
+    width: min(100%, 720px);
+    height: var(--picker-height);
     max-width: none;
     max-height: none;
-    border-radius: 20px;
+    border-radius: 0;
+    border-block: 0;
     overflow: hidden;
     box-shadow: 0 16px 64px #0004;
 }
 #ai-place-dialog .dialog-body {
     display: flex;
     flex-direction: column;
-    max-height: calc(var(--picker-height) - 16px);
+    height: 100%;
     padding: 0;
 }
 .ai-place-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: var(--picker-padding);
+    padding: max(var(--safe-top), var(--picker-padding)) var(--picker-padding) var(--picker-padding);
 }
 #ai-place-title {
     display: flex;
@@ -8655,39 +8664,51 @@ input[type="range"].file-color-hue::-moz-range-thumb { background: #fff; border-
 .ai-line-picker input::-webkit-inner-spin-button { appearance: none; }
 .ai-line-picker input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ai-gap {
+    flex: 1 0 96px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
     margin-block: 14px 10px;
     background: var(--bg-input);
     border: 1px solid var(--border);
     border-radius: 13px;
     overflow: hidden;
 }
+.ai-context {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: max-content;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-block: 6px;
+}
+.ai-context-edge {
+    text-align: center;
+    color: var(--text-muted);
+    font-size: .85rem;
+    padding: 4px;
+}
 .ai-source-line {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px;
-    height: clamp(64px, 10dvh, 88px);
+    display: grid;
+    grid-template-columns: var(--line-digits) minmax(0, 1fr);
+    gap: 10px;
+    padding: 3px 10px;
     font: .86rem/1.5 var(--mono);
 }
 .ai-source-line span {
-    min-width: 2ch;
-    font-size: .8rem;
     text-align: end;
     color: var(--text-muted);
 }
 .ai-source-line code {
-    padding-left: 12px;
+    padding-left: 10px;
     border-left: 1px solid var(--border);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    overflow-y: auto;
-    max-height: 100%;
-    min-width: 0;
     font: inherit;
 }
-.ai-source-line.is-hint code { font-family: var(--font); color: var(--text-muted); }
-.ai-gap.is-invalid .ai-source-line { visibility: hidden; }
+.ai-gap.is-invalid .ai-context { visibility: hidden; }
 .ai-gap strong {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -8731,25 +8752,14 @@ input[type="range"].file-color-hue::-moz-range-thumb { background: #fff; border-
 #ai-place-dialog .dialog-actions {
     flex-shrink: 0;
     grid-template-columns: 2fr 3fr;
-    padding: 14px var(--picker-padding);
+    padding: 14px var(--picker-padding) max(14px, var(--safe-bottom));
     border-top: 1px solid var(--border);
 }
 #ai-place-dialog .dialog-actions .btn { min-height: 48px; }
-@media (max-width: 600px), (max-height: 500px) {
-    #ai-place-dialog {
-        width: min(100%, 520px);
-        inset: var(--picker-top, 0px) 0 calc(100% - var(--picker-height) - var(--picker-top, 0px));
-        margin: auto auto 0;
-        border-radius: 22px 22px 0 0;
-        border-bottom: 0;
-    }
-    #ai-place-dialog .dialog-actions { padding-bottom: max(14px, var(--safe-bottom)); }
-}
-
 /* Keep the number field and actions within reach above a phone keyboard. */
-#ai-place-dialog.is-compact .ai-place-body { padding-block: 10px; }
+#ai-place-dialog.is-compact .ai-place-body { padding-block: max(6px, var(--safe-top)) 6px; }
 #ai-place-dialog.is-compact #ai-place-title { margin-bottom: 6px; font-size: 1rem; }
 #ai-place-dialog.is-compact .ai-gap { margin-block: 8px; }
-#ai-place-dialog.is-compact .ai-source-line { height: 44px; padding-block: 4px; }
+#ai-place-dialog.is-compact .ai-context { padding-block: 2px; }
 #ai-place-dialog.is-compact .ai-gap strong { padding-block: 5px; }
 #ai-place-dialog.is-compact .dialog-actions { padding-block: 8px max(8px, var(--safe-bottom)); }
