@@ -1,6 +1,7 @@
 {
     "version": 2,
     "framework": null,
+    "installCommand": "npm install --omit=dev --prefer-offline --no-audit --no-fund",
     "buildCommand": "node build.js",
     "outputDirectory": "deploy_out",
     "rewrites": [
