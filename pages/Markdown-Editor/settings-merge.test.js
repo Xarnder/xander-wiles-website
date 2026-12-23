@@ -199,3 +199,13 @@ test('picks the richest settings file, not merely the newest empty one', () => {
     assert.equal(picked, olderRich);
     assert.ok(cloudSettingsScore(olderRich) > cloudSettingsScore(emptyNewest));
 });
+
+test('an explicit AI provider survives a settings-only sync and invalid values are ignored', () => {
+    for (const defaultAiProvider of ['openai', 'gemini']) {
+        const settings = parseCloudSettingsText(JSON.stringify({ defaultAiProvider }));
+        assert.equal(settings.defaultAiProvider, defaultAiProvider);
+        assert.equal(cloudSettingsScore(settings), 1);
+    }
+    assert.equal(parseCloudSettingsText('{"defaultAiProvider":"unknown"}'), null);
+    assert.equal(parseCloudSettingsText('{"theme":"blue"}').defaultAiProvider, undefined);
+});

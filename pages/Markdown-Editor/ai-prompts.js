@@ -134,7 +134,10 @@ function buildInput({ task, markdown, selection, instruction, contextFiles, incl
 export function buildAiProviderRequest(body) {
     const { task, markdown = '', selection = '', instruction = '', contextFiles = [] } = body;
     const addOnly = body.addOnly === true;
-    const systemInstruction = aiSystemPrompt(task, addOnly, body.compactBullets !== false, body.includeDateTags !== false, body.nestedBullets !== false, body.explainBetter !== false);
+    let systemInstruction = aiSystemPrompt(task, addOnly, body.compactBullets !== false, body.includeDateTags !== false, body.nestedBullets !== false, body.explainBetter !== false);
+    if (addOnly && Number.isInteger(body.afterLine)) {
+        systemInstruction += `\nThe user fixed the insertion position. Use afterLine ${body.afterLine} for every addition. Write one continuous passage that fits this gap. Do not choose another position.`;
+    }
     const input = addOnly
         ? JSON.stringify({ instruction, readOnlyNote: insertionLines(markdown).map((text, index) => ({ line: index + 1, text: text.replace(/[\r\n]+$/, '') })), contextFiles })
         : buildInput({ task, markdown, selection, instruction, contextFiles, includeDateTags: body.includeDateTags !== false });

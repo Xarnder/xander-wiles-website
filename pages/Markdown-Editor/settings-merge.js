@@ -5,6 +5,7 @@
  */
 
 import {
+    AI_PROVIDERS,
     FILE_TEXT_COLORS_MAX,
     PINNED_ITEMS_MAX,
     PINNED_TOMB_MAX_AGE_MS,
@@ -317,6 +318,7 @@ export function normalizeCloudSettings(parsed) {
         listStripe: parsed.listStripe,
         listLayout: parsed.listLayout,
         defaultEditView: parsed.defaultEditView,
+        defaultAiProvider: AI_PROVIDERS.has(parsed.defaultAiProvider) ? parsed.defaultAiProvider : undefined,
         doubleTapCopy:
             typeof parsed.doubleTapCopy === 'boolean' ? parsed.doubleTapCopy : undefined,
         showFileExtensions:
@@ -348,6 +350,7 @@ export function cloudHasPrefs(settings) {
     if (settings.listStripe) return true;
     if (settings.listLayout) return true;
     if (settings.defaultEditView) return true;
+    if (AI_PROVIDERS.has(settings.defaultAiProvider)) return true;
     if (settings.finderSort) return true;
     if (typeof settings.previewTocSticky === 'boolean') return true;
     if (typeof settings.previewTocOpen === 'boolean') return true;
@@ -389,6 +392,7 @@ export function cloudSettingsScore(cloud) {
     if (cloud.listStripe) score += 1;
     if (cloud.listLayout) score += 1;
     if (cloud.defaultEditView) score += 1;
+    if (AI_PROVIDERS.has(cloud.defaultAiProvider)) score += 1;
     if (cloud.finderSort) score += 1;
     if (typeof cloud.previewTocSticky === 'boolean') score += 1;
     if (typeof cloud.previewTocOpen === 'boolean') score += 1;

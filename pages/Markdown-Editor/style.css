@@ -8569,3 +8569,62 @@ input[type="range"].file-color-hue::-moz-range-thumb { background: #fff; border-
 
 .ai-prompt-preview { margin: 8px 0; padding: 10px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 ui-monospace, SFMono-Regular, monospace; user-select: text; }
 .ai-prompt-details { min-width: 0; }
+
+#ai-place-tools, #ai-position, .ai-gap-steps {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+#ai-place-tools .btn, #ai-position .btn {
+    min-height: 34px;
+    padding: 5px 10px;
+    color: var(--accent);
+    font-size: .87rem;
+}
+#ai-position {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: var(--accent-soft);
+    font-size: .9rem;
+}
+#ai-position span { flex: 1 1 9rem; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+    #ai-position:has(#ai-position-clear:not([hidden])) span { flex-basis: 100%; }
+}
+#ai-position button { flex-shrink: 0; }
+#ai-place-dialog { width: 92vw; }
+#ai-place-dialog input {
+    width: 6em;
+    padding: 7px;
+    background: var(--bg-input);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font: inherit;
+}
+.ai-gap {
+    margin: 14px 0 6px;
+    background: var(--bg-input);
+    border-radius: 10px;
+    overflow: hidden;
+}
+.ai-gap div {
+    padding: 10px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 16vh;
+    overflow: auto;
+    font: .88rem/1.5 monospace;
+}
+.ai-gap strong {
+    display: block;
+    padding: 7px;
+    text-align: center;
+    color: var(--accent);
+    background: var(--accent-soft);
+    font-size: .85rem;
+}
+#ai-place-dialog [role=status] { color: var(--warn); margin: 8px 0; }

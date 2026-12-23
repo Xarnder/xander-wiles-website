@@ -159,6 +159,7 @@ export function bindUi() {
     els.prefPreviewFontScaleValue = document.getElementById('pref-preview-font-scale-value');
     els.prefListStripe = document.getElementById('pref-list-stripe');
     els.prefListLayoutSegmented = document.getElementById('pref-list-layout-segmented');
+    els.prefDefaultAiProvider = document.getElementById('pref-default-ai-provider');
     els.prefDefaultEditView = document.getElementById('pref-default-edit-view');
     els.prefDoubleTapCopy = document.getElementById('pref-double-tap-copy');
     els.prefShowFileExtensions = document.getElementById('pref-show-file-extensions');

@@ -136,7 +136,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Archivo+Black&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261128-ai-nested-bullets">
+    <link rel="stylesheet" href="style.css?v=ai-placement-2">
     <style>
         /* iOS paints a system-blue focus ring on <dialog showModal()>. Force greyscale in OLED. */
         html[data-theme="oled"] #saving-dialog,
@@ -263,6 +263,10 @@
                 </div>
                 <div id="editor-active" class="editor-active" hidden>
                     <div class="view-mode-dock">
+                        <div id="ai-place-tools" hidden>
+                            <button type="button" id="ai-place" class="btn btn-ghost">Insert with AI</button>
+                            <button type="button" id="ai-place-number" class="btn btn-ghost" hidden>By line number</button>
+                        </div>
                         <div id="view-mode-bar" class="view-mode-bar" role="toolbar" aria-label="Editor display mode" hidden>
                             <button type="button" class="view-mode-btn view-mode-btn--main" role="radio" aria-checked="false" data-view-mode="preview" id="mode-preview">Preview</button>
                             <button type="button" class="view-mode-btn view-mode-btn--main is-active" role="radio" aria-checked="true" data-view-mode="raw" id="mode-raw">Raw</button>
@@ -361,6 +365,11 @@
                 <div id="ai-active" class="ai-active" hidden>
                     <div class="ai-content-scroll">
                         <div id="ai-mode-controls" class="ai-mode-controls" aria-label="AI editing mode"></div>
+                        <div id="ai-position" hidden>
+                            <span></span>
+                            <button type="button" id="ai-position-change" class="btn btn-ghost" aria-haspopup="dialog">Choose position</button>
+                            <button type="button" id="ai-position-clear" class="btn btn-ghost">Let AI choose</button>
+                        </div>
                         <div class="ai-heading">
                             <h2 id="ai-file-title" class="editor-file-title"></h2>
                             <button type="button" id="ai-reset" class="btn btn-ghost">Reset AI</button>
@@ -397,8 +406,8 @@
                         <label class="ai-field ai-provider-field">AI provider
                             <span class="ai-provider-control">
                                 <select id="ai-provider">
+                                    <option value="openai" selected>ChatGPT (OpenAI)</option>
                                     <option value="gemini">Google Gemini</option>
-                                    <option value="openai">OpenAI (ChatGPT)</option>
                                 </select>
                             </span>
                         </label>
@@ -429,7 +438,7 @@
                                     <span>Include special date tags in new AI text</span>
                                 </label>
                                 <p>Open a markdown file from Finder or Pinned using Open in AI. Add only text is selected by default.</p>
-                                <p>Context answers questions without changing the note. Add only text preserves all existing lines and inserts new text. Add and subtract lines allows rewriting and removing lines. Review the proposal, then Save or Discard.</p>
+                                <p>Context answers questions without changing the note. Add only preserves existing lines. Use Choose position here or Insert with AI in Raw or Preview to set where new lines go. Add and subtract lines allows rewriting and removing lines. Review the proposal, then Save or Discard.</p>
                                 <p>Save verifies your note and AI history in Drive, resets AI, then opens the saved note in Preview at the first change. Find messages, responses and attached note snapshots in Settings → AI → AI history. Discard keeps your note unchanged.</p>
                                 <p>New and rewritten AI text is marked with {{ai}} in Raw and a small purple AI badge in Preview. Existing text keeps its provenance. Blank lines and formatting delimiters are not tagged.</p>
                                 <details id="ai-prompt-details" class="ai-prompt-details">
@@ -613,6 +622,16 @@
                     </ul>
                     </div>
                     <div id="settings-panel-ai" hidden>
+                        <div class="settings-prefs">
+                            <label class="settings-pref">
+                                <span class="settings-pref-label">Default AI provider</span>
+                                <select id="pref-default-ai-provider" class="settings-select" aria-describedby="pref-default-ai-help">
+                                    <option value="openai" selected>ChatGPT (OpenAI)</option>
+                                    <option value="gemini">Google Gemini</option>
+                                </select>
+                            </label>
+                            <p id="pref-default-ai-help" class="settings-prefs-lede settings-prefs-lede--tight">Each time you open the AI tab, it starts with this provider. You can switch providers there for that visit.</p>
+                        </div>
                         <div class="settings-prefs">
                             <div class="ai-history-heading">
                                 <h3 class="settings-subheading">AI history</h3>
@@ -1119,6 +1138,27 @@
         </div>
     </dialog>
 
+    <dialog id="ai-place-dialog" class="dialog" aria-labelledby="ai-place-title">
+        <form class="dialog-body">
+            <h2 id="ai-place-title">Insert with AI</h2>
+            <label>After line <input type="number" min="0" step="1" required inputmode="numeric"> <span></span></label>
+            <div class="ai-gap" aria-live="polite">
+                <div></div><strong>New lines go here</strong><div></div>
+            </div>
+            <div class="ai-gap-steps">
+                <button type="button" class="btn btn-ghost">Start</button>
+                <button type="button" class="btn btn-ghost" aria-label="Move up one line">↑</button>
+                <button type="button" class="btn btn-ghost" aria-label="Move down one line">↓</button>
+                <button type="button" class="btn btn-ghost">End</button>
+            </div>
+            <p role="status"></p>
+            <div class="dialog-actions">
+                <button type="button" class="btn btn-ghost">Cancel</button>
+                <button type="submit" class="btn btn-primary">Continue to AI</button>
+            </div>
+        </form>
+    </dialog>
+
     <dialog id="history-preview-dialog" class="dialog dialog--history-preview">
         <div class="dialog-body history-preview-body">
             <div class="history-preview-header">
@@ -1196,7 +1236,7 @@
         </form>
     </dialog>
 
-    <script type="module" src="app.js?v=149"></script>
+    <script type="module" src="app.js?v=151"></script>
 </body>
 
 </html>

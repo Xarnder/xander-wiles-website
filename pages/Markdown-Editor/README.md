@@ -35,6 +35,10 @@ In **Preview** or **List**, tap the multi-select icon immediately right of **Edi
 
 Custom ranked lists support Date and Copy; their flat structure has no indentation. Pure reader mode hides editing controls, including multi-select.
 
+### Default AI provider
+
+The AI tab opens with ChatGPT (OpenAI) by default. Choose ChatGPT or Google Gemini under **Settings → AI → Default AI provider**. The choice is saved on this device and syncs with your other settings when Drive settings sync is enabled. Changing providers inside the AI tab applies only to that visit.
+
 ### AI writing format
 
 **Explain this better** is enabled by default in AI → **Help and tips**. It asks the AI to develop rough ideas into clear explanations with relevant detail before adding them, preserving the intended meaning and respecting exact-wording or brevity requests. Its prompt includes a walking-tree example. The preference is remembered on this device and is independent of bullet formatting, spacing, and date tags.

@@ -1,3 +1,5 @@
+import { DEFAULT_AI_PROVIDER } from './config.js';
+import { chooseAiPosition } from './ai-position.js';
 import { buildAiProviderRequest } from './ai-prompts.js';
 /**
  * AI tab. Finder / Pinned can drop a note into the composer as context or as the only file to edit.
@@ -68,6 +70,14 @@ let requestTimer = null;
 let historySession = null;
 let saveAttempt = null;
 let changingNote = false;
+let insertionTarget = null;
+
+function positionChanged() {
+    if (!insertionTarget) return false;
+    const file = targetFile();
+    return file?.id !== insertionTarget.id || file.content !== insertionTarget.content ||
+        (insertionTarget.requireOpen && deps.getDocument().fileId !== file.id);
+}
 
 function sessionLocked() {
     return running || accepting || saving || changingNote || Boolean(saveAttempt);
@@ -129,6 +139,9 @@ function readEls() {
         active: document.getElementById('ai-active'),
         title: document.getElementById('ai-file-title'),
         attachments: document.getElementById('ai-attachments'),
+        position: document.getElementById('ai-position'),
+        changePosition: document.getElementById('ai-position-change'),
+        clearPosition: document.getElementById('ai-position-clear'),
         modeControls: document.getElementById('ai-mode-controls'),
         useOpen: document.getElementById('ai-use-open'),
         thread: document.getElementById('ai-thread'),
@@ -261,8 +274,9 @@ function buildCurrentAiRequest() {
     const addOnly = !asking && (editing?.role || 'add') === 'add';
     const sentTask = asking ? 'context' : addOnly ? 'revise' : task;
     return {
-        provider: nodes.provider?.value || 'gemini',
+        provider: nodes.provider?.value || DEFAULT_AI_PROVIDER,
         addOnly,
+        ...(addOnly && insertionTarget ? { afterLine: insertionTarget.afterLine } : {}),
         compactBullets: nodes.compactBullets?.checked !== false,
         nestedBullets: nodes.nestedBullets?.checked !== false,
         explainBetter: nodes.explainBetter?.checked !== false,
@@ -339,15 +353,19 @@ export function captureAiSelection(text) {
 
 /**
  * @param {{ id: string, name?: string, content: string, role?: 'context' | 'add' | 'edit' }} file
+ * @param {number} [afterLine] Fixed gap in the open note for Add only.
  */
-export async function attachAiFile(file) {
+export async function attachAiFile(file, afterLine) {
     const id = String(file?.id || '');
     if (!id || !(await confirmAiNoteChange(file))) return false;
     // Opening the same note again must not discard its pending proposal or unfinished save.
-    if (unsavedAiNote()?.fileId === id) return true;
+    if (unsavedAiNote()?.fileId === id) return afterLine === undefined;
     if (sessionLocked()) return false;
     const content = String(file?.content ?? '');
     const role = file.role === 'context' ? 'context' : file.role === 'edit' ? 'edit' : 'add';
+    if (role !== 'context' || insertionTarget?.id === id) {
+        insertionTarget = afterLine === undefined ? null : { id, content, afterLine, requireOpen: true };
+    }
     if (role !== 'context') {
         for (const existing of attachments) {
             if (existing.role !== 'context' && existing.id !== id) existing.role = 'context';
@@ -379,6 +397,7 @@ function setAttachmentRole(id, role) {
     if (sessionLocked()) return;
     const file = attachments.find((entry) => entry.id === id);
     if (!file) return;
+    if (role !== 'add' || id !== insertionTarget?.id) insertionTarget = null;
     if (role !== 'context') {
         for (const entry of attachments) entry.role = entry.id === id ? role : 'context';
         task = 'revise';
@@ -392,6 +411,7 @@ function setAttachmentRole(id, role) {
 
 function removeAttachment(id) {
     if (sessionLocked()) return;
+    if (insertionTarget?.id === id) insertionTarget = null;
     attachments = attachments.filter((entry) => entry.id !== id);
     if (pending?.fileId === id) clearProposal();
     syncAiPanel();
@@ -661,6 +681,7 @@ function refreshResetStatus() {
 function resetAiSession(afterSave = false) {
     if (running || accepting || ((saving || changingNote) && !afterSave)) return;
     attachments = [];
+    insertionTarget = null;
     clearProposal();
     lastEdit = null;
     lastInstruction = '';
@@ -685,6 +706,10 @@ function resetAiSession(afterSave = false) {
 /** Shared by the sticky Save action and the save-before-switching dialog. */
 async function saveAiSession(onStage = () => {}) {
     if (running || accepting || saving || !historySession) return false;
+    if (pending && positionChanged()) {
+        setStatus('The note changed. Discard the proposal and choose a new position.', 'error');
+        return false;
+    }
     saving = true;
     syncAiPanel();
     try {
@@ -753,6 +778,18 @@ export function syncAiPanel() {
         nodes.title.title = named || title;
     }
     renderAttachments();
+    if (nodes.position) {
+        const n = insertionTarget?.afterLine;
+        nodes.position.hidden = !positionFile() || Boolean(pending && !insertionTarget);
+        nodes.changePosition.hidden = Boolean(pending);
+        nodes.changePosition.textContent = insertionTarget ? 'Change position' : 'Choose position';
+        nodes.clearPosition.hidden = !insertionTarget || Boolean(pending);
+        nodes.position.querySelector('span').textContent = positionChanged()
+            ? (pending ? 'Note changed. Discard this proposal and choose a new position.'
+                : 'Note changed. Choose a new position or let AI choose.')
+            : !insertionTarget ? 'AI chooses where to insert'
+            : n === 0 ? 'Insert at the start of the note' : `Insert after line ${n}`;
+    }
     const editingRole = editAttachment()?.role || 'add';
     if (nodes.tasks[0]?.parentElement) nodes.tasks[0].parentElement.hidden = editingRole !== 'edit';
     if (nodes.selectionField && editingRole !== 'edit') nodes.selectionField.hidden = true;
@@ -763,7 +800,7 @@ export function syncAiPanel() {
     if (pending && editAttachment() && pending.fileId !== editAttachment().id) clearProposal();
     const target = editAttachment();
     const blocked =
-        sessionLocked() ||
+        positionChanged() || sessionLocked() ||
         (target &&
             doc?.fileId === target.id &&
             (doc.status === 'saving' || doc.status === 'conflict'));
@@ -778,7 +815,7 @@ export function syncAiPanel() {
     if (nodes.save) {
         nodes.save.hidden = !hasResponse;
         const busy = saving || doc?.status === 'saving';
-        nodes.save.disabled = isAiBusy() || busy || !hasResponse;
+        nodes.save.disabled = isAiBusy() || busy || !hasResponse || Boolean(pending && positionChanged());
         nodes.save.textContent = busy ? 'Saving…' : 'Save';
         nodes.save.setAttribute('aria-busy', String(busy));
         nodes.save.title = 'Save and verify the note and AI history, reset AI, then open the saved changes in Preview.';
@@ -835,6 +872,12 @@ export function initAiPanel(options) {
         window.addEventListener('resize', resizeAiInstruction);
     }
     document.fonts?.ready.then(resizeAiInstruction);
+    nodes.changePosition?.addEventListener('click', changeInsertionPosition);
+    nodes.clearPosition?.addEventListener('click', () => {
+        if (sessionLocked() || pending) return;
+        insertionTarget = null;
+        syncAiPanel();
+    });
     nodes.promptDetails?.addEventListener('toggle', refreshPromptPreview);
     if (nodes.explainBetter) {
         try { nodes.explainBetter.checked = localStorage.getItem('md-editor:ai-explain-better') !== '0'; } catch { /* Enabled by default. */ }
@@ -958,6 +1001,33 @@ function targetFile() {
     };
 }
 
+// Context-only sessions have no edit target, even when a note is open in Edit.
+function positionFile() {
+    if (attachments.length && !editAttachment()) return null;
+    const file = targetFile();
+    return file?.role === 'add' ? file : null;
+}
+
+function changeInsertionPosition() {
+    const file = positionFile();
+    if (!file || sessionLocked() || pending) return;
+    const { id, content } = file;
+    const requireOpen = deps.getDocument().fileId === id;
+    chooseAiPosition(content, insertionTarget?.afterLine ?? 0, afterLine => {
+        const live = positionFile();
+        if (sessionLocked() || pending || live?.id !== id || live.content !== content ||
+            (requireOpen && deps.getDocument().fileId !== id)) {
+            setStatus('The note changed. Choose the insertion position again.', 'error');
+            syncAiPanel();
+            return;
+        }
+        // Only update placement. Keep the draft, its selection and all attachments intact.
+        insertionTarget = { id, content, afterLine, requireOpen };
+        syncAiPanel();
+        nodes.instruction?.focus();
+    }, 'Use position');
+}
+
 async function runProposal() {
     if (!deps || !nodes || sessionLocked()) return;
     const doc = deps.getDocument();
@@ -997,6 +1067,10 @@ async function runProposal() {
         return;
     }
 
+    if (positionChanged()) {
+        syncAiPanel();
+        return;
+    }
     const requestBody = buildCurrentAiRequest();
     running = true;
     let receivedResponse = false;
@@ -1021,7 +1095,7 @@ async function runProposal() {
         if (nodes.instruction) nodes.instruction.value = '';
         refreshCostPreview();
 
-        const provider = nodes.provider?.value || 'gemini';
+        const provider = requestBody.provider;
         historySession ||= createAiHistorySession();
         const files = (asking ? contexts : [source, ...contexts]).map(file => ({
             id: file.id, name: file.name, role: file.role || 'add', markdown: file.content,
@@ -1093,7 +1167,7 @@ async function runProposal() {
         }
 
         const live = targetFile();
-        if (!live || live.id !== source.id || live.content !== source.content) {
+        if (positionChanged() || !live || live.id !== source.id || live.content !== source.content) {
             historyTurn.outcome = 'stale';
             setStatus('That note changed. Send again.', 'error');
             showCost(usage);
@@ -1104,6 +1178,7 @@ async function runProposal() {
         const applied = applyAiProposal({
             task: sentTask,
             addOnly,
+            afterLine: requestBody.afterLine,
             compactBullets: requestBody.compactBullets,
             original: source.content,
             selection,
@@ -1161,7 +1236,7 @@ async function runProposal() {
 async function acceptProposal() {
     if (!deps || accepting || pending?.kind !== 'edit') return;
     const live = targetFile();
-    if (!live || live.id !== pending.fileId || live.content !== pending.original) {
+    if (positionChanged() || !live || live.id !== pending.fileId || live.content !== pending.original) {
         setStatus('That note changed. Send again.', 'error');
         clearProposal();
         syncAiPanel();
@@ -1184,6 +1259,7 @@ async function acceptProposal() {
         syncAiPanel();
     }
     if (!ok) return;
+    insertionTarget = null;
     lastEdit = { fileId: proposal.fileId, fileName: proposal.fileName, original: proposal.original, markdown: proposal.markdown, saved: false };
     const chip = attachments.find((file) => file.id === proposal.fileId);
     if (chip) chip.content = proposal.markdown;

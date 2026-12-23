@@ -1,4 +1,4 @@
-const CACHE_NAME = 'md-editor-shell-v219';
+const CACHE_NAME = 'md-editor-shell-v222';
 const OWNED_PREFIX = 'md-editor-shell-';
 
 const ASSETS = [
@@ -17,6 +17,7 @@ const ASSETS = [
     './ai-tags.js',
     './ai-spacing.js',
     './ai-insertions.js',
+    './ai-position.js',
     './ai-prompts.js',
     './ai-panel.js',
     './ai-note-switch.js',

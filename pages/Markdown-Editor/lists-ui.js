@@ -442,7 +442,7 @@ export function writePreviewTocSticky(sticky) {
  * @param {string} [options.focusTocId]
  * @param {boolean} [options.placingList]
  * @param {object | null} [options.pendingImportList] — when placing, insert this list instead of an empty one
- * @param {boolean} [options.clickEdit]
+ * @param {boolean | 'ai'} [options.clickEdit]
  * @param {(payload: { segIndex: number, localLine: number, prefix: string }) => void} [options.onEditSpot]
  * @param {(tocId: string) => void} [options.onContentsSelect]
  */
@@ -649,7 +649,7 @@ function renderListsContent(root, options) {
             'ok'
         );
     } else if (clickEdit) {
-        onStatus?.('Tap the text you want to edit — Raw opens at that spot.', 'ok');
+        onStatus?.(options.clickEdit === 'ai' ? 'Tap text to choose where AI adds lines.' : 'Tap the text you want to edit — Raw opens at that spot.', 'ok');
     }
 
     if (focusTocId) {

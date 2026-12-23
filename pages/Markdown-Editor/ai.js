@@ -444,7 +444,7 @@ export function applyAiProposal(input) {
         try {
             const original = String(input.original || '');
             const markdown = insertAdditions(original, input.additions,
-                text => stampAiDateTags(stampAiAuthorship(text)), { compactBullets });
+                text => stampAiDateTags(stampAiAuthorship(text)), { compactBullets, afterLine: input.afterLine });
             const error = fenceSafetyError(original, markdown);
             return error ? { ok: false, error } : { ok: true, markdown };
         } catch (err) {

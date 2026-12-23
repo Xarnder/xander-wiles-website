@@ -120,6 +120,10 @@ export const LIST_LAYOUT_KEY = 'md-editor:listLayout';
 export const LIST_LAYOUT_DEFAULT = 'segmented';
 export const LIST_LAYOUT_VALUES = new Set(['segmented', 'continuous']);
 
+export const DEFAULT_AI_PROVIDER_KEY = 'md-editor:defaultAiProvider';
+export const DEFAULT_AI_PROVIDER = 'openai';
+export const AI_PROVIDERS = new Set(['openai', 'gemini']);
+
 /**
  * Default Edit sub-view when opening a markdown file with no per-file mode saved.
  * 'contents' | 'list' | 'preview' | 'raw'

@@ -39,6 +39,9 @@ import {
     LIST_LAYOUT_KEY,
     LIST_LAYOUT_DEFAULT,
     LIST_LAYOUT_VALUES,
+    AI_PROVIDERS,
+    DEFAULT_AI_PROVIDER,
+    DEFAULT_AI_PROVIDER_KEY,
     DEFAULT_EDIT_VIEW_KEY,
     DEFAULT_EDIT_VIEW_DEFAULT,
     DEFAULT_EDIT_VIEW_VALUES,
@@ -264,6 +267,8 @@ import {
     syncUndoRedoButtons,
 } from './ui.js';
 import { initViewModePicker, isSlimViewModePicker } from './view-mode-picker.js';
+import { chooseAiPosition } from './ai-position.js';
+import { boundaryAtCaret, insertionLines, protectedBoundaries } from './ai-insertions.js';
 import { attachAiFile, captureAiSelection, clearAiSession, confirmAiNoteChange, initAiPanel, isAiBusy, syncAiPanel } from './ai-panel.js';
 import { initAiUsage, renderAiUsage } from './ai-usage.js';
 import { firstAiChangeOffset } from './ai.js';
@@ -305,6 +310,7 @@ const state = {
     placingList: false,
     /** @type {object | null} */
     pendingImportList: null,
+    /** @type {boolean | 'ai'} */
     clickEdit: false,
     parseWarnings: [],
 };
@@ -1150,6 +1156,20 @@ function applySavedBlockingSave() {
     syncBlockingSaveControl(readBlockingSaveEnabled());
 }
 
+// Only sync an explicit choice so a fresh install cannot overwrite a saved preference.
+let savedAiProvider;
+
+function setDefaultAiProvider(value) {
+    if (!AI_PROVIDERS.has(value)) return;
+    savedAiProvider = value;
+    getEls().prefDefaultAiProvider.value = value;
+    try {
+        localStorage.setItem(DEFAULT_AI_PROVIDER_KEY, value);
+    } catch {
+        // Keep the choice for this session when browser storage is unavailable.
+    }
+}
+
 function buildSettingsSnapshot() {
     const snap = {
         pinnedItems: readPinnedItems(),
@@ -1159,6 +1179,7 @@ function buildSettingsSnapshot() {
         fileTextBold: Object.fromEntries(readFileTextBoldMap()),
         fileTextBoldAt: readFileTextBoldAtMap(),
     };
+    if (savedAiProvider) snap.defaultAiProvider = savedAiProvider;
     const opened = openedFilesSnapshot();
     if (opened && Object.keys(opened).length) snap.openedFiles = opened;
     try {
@@ -1224,6 +1245,7 @@ function storedGapIsCustom(key, fallback) {
  * unless the user actually moved them off the default.
  */
 function hasRestorableUserSettings() {
+    if (savedAiProvider) return true;
     if (readPinnedItems().length) return true;
     if (Object.keys(readPinnedTombs()).length) return true;
     if (readFileTextColorsMap().size) return true;
@@ -1375,6 +1397,7 @@ function applyCloudSettings(cloud) {
             syncListLayoutControl(cloud.listLayout);
         }
 
+        setDefaultAiProvider(cloud.defaultAiProvider);
         if (DEFAULT_EDIT_VIEW_VALUES.has(cloud.defaultEditView)) {
             try {
                 localStorage.setItem(DEFAULT_EDIT_VIEW_KEY, cloud.defaultEditView);
@@ -2028,7 +2051,8 @@ function renderStructuredEditor(extra = {}) {
         placingList: state.viewMode === 'preview' && state.placingList,
         pendingImportList: state.viewMode === 'preview' && state.placingList ? state.pendingImportList : null,
         clickEdit: state.viewMode === 'preview' && state.clickEdit,
-        onEditSpot: (payload) => jumpToRawAtPreviewSpot(payload),
+        onEditSpot: (payload) => state.clickEdit === 'ai'
+            ? pickAiInsertion(payload) : jumpToRawAtPreviewSpot(payload),
         onContentsSelect: (tocId) => {
             applyViewMode('preview', { persist: true, focusTocId: tocId });
         },
@@ -2138,6 +2162,16 @@ function syncEditorActionLocks() {
     const els = getEls();
     const mode = getEditorActionMode();
     const locked = Boolean(mode);
+    const pickingAi = state.clickEdit === 'ai';
+    document.getElementById('ai-place-tools').hidden = !state.editor.fileId ||
+        state.editor.kind !== 'markdown' || !['raw', 'preview'].includes(state.viewMode) || isPreviewPureReader();
+    const place = document.getElementById('ai-place');
+    place.disabled = locked && !pickingAi;
+    place.title = pickingAi ? 'Cancel AI placement' : state.viewMode === 'raw'
+        ? 'Choose a gap at the cursor for new AI lines'
+        : 'Tap a block to choose where AI adds lines';
+    place.textContent = pickingAi ? 'Cancel AI placement' : 'Insert with AI';
+    document.getElementById('ai-place-number').hidden = !pickingAi;
     const saving = state.editor.status === 'saving';
     const hasFile = Boolean(state.editor.fileId);
     const baseDisabled = saving || !hasFile;
@@ -4348,7 +4382,41 @@ function insertMarkdownList() {
     setStatus(located ? 'Added list' : 'Could not add list', located ? 'ok' : 'error');
 }
 
-function toggleClickEdit() {
+function pickAiInsertion(anchor) {
+    const { editor } = getEls();
+    flushCurrentEditorContent();
+    const { fileId: id, fileName: name, editorContent: content } = state.editor;
+    let initial = 0;
+    if (state.viewMode === 'raw') {
+        initial = boundaryAtCaret(editor.value, editor.selectionEnd);
+    } else if (anchor) {
+        const offset = offsetFromPreviewAnchor(state.documentModel, anchor.segIndex, anchor.localLine, anchor);
+        initial = content.slice(0, offset).split('\n').length;
+        // Tapping a fenced block selects the first safe gap following it.
+        const lines = insertionLines(content);
+        const protectedLines = protectedBoundaries(lines);
+        while (initial < lines.length && protectedLines.has(initial)) initial++;
+    }
+    if (state.clickEdit === 'ai') {
+        state.clickEdit = false;
+        renderStructuredEditor();
+        setStatus('');
+    }
+    chooseAiPosition(content, initial, async afterLine => {
+        if (state.editor.fileId !== id || state.editor.editorContent !== content) {
+            setStatus('Note changed. Choose the insertion position again.', 'warn');
+            return;
+        }
+        if (!await attachAiFile({ id, name, content, role: 'add' }, afterLine)) {
+            setStatus('Finish or discard the current AI proposal before choosing a position.', 'warn');
+            return;
+        }
+        await switchAppMode('ai');
+        document.getElementById('ai-instruction').focus();
+    });
+}
+
+function toggleClickEdit(forAi = false) {
     if (!state.editor.fileId) return;
     if (readPureReaderEnabled() && !(state.viewMode === 'preview' && state.clickEdit)) {
         setStatus('Turn off Pure reader to edit Preview', 'warn');
@@ -4366,7 +4434,7 @@ function toggleClickEdit() {
     refreshDocumentModelFromText(state.editor.editorContent);
     state.placingList = false;
     state.pendingImportList = null;
-    state.clickEdit = true;
+    state.clickEdit = forAi === true ? 'ai' : true;
 
     if (state.viewMode !== 'preview') {
         applyViewMode('preview', { persist: true });
@@ -4374,7 +4442,7 @@ function toggleClickEdit() {
         renderStructuredEditor();
     }
     syncClickEditButton();
-    setStatus('Tap text to edit in Raw, or Cancel', 'ok');
+    setStatus(forAi === true ? 'Tap text to choose where AI adds lines.' : 'Tap text to edit in Raw, or Cancel', 'ok');
 }
 
 function toggleShowDates() {
@@ -4551,6 +4619,9 @@ function applyAcceptedAiMarkdown(markdown) {
 }
 
 function showAppView(name, extra = {}) {
+    if (name === 'ai' && getEls().viewAi.hidden) {
+        document.getElementById('ai-provider').value = savedAiProvider ?? DEFAULT_AI_PROVIDER;
+    }
     if (name !== 'editor') clearListSelection();
     showView(name, { hasOpenFile: hasOpenFile(), ...extra });
     if (name === 'editor' && hasOpenFile() && !extra.loading) {
@@ -5518,6 +5589,10 @@ async function switchAppMode(mode) {
     const leavingAi = Boolean(els.viewAi && !els.viewAi.hidden);
 
     if (mode === 'ai') {
+        if (leavingEditor && state.clickEdit === 'ai') {
+            pickAiInsertion();
+            return;
+        }
         if (leavingEditor && hasOpenFile()) {
             flushCurrentEditorContent();
             if (state.viewMode === 'raw' && els.editor) {
@@ -5978,6 +6053,17 @@ function wireEvents() {
     applySavedShowFileExtensions();
     applySavedBlockingSave();
     applySavedFinderSort();
+    try {
+        const stored = localStorage.getItem(DEFAULT_AI_PROVIDER_KEY);
+        if (AI_PROVIDERS.has(stored)) savedAiProvider = stored;
+    } catch {
+        // Use the built-in default.
+    }
+    els.prefDefaultAiProvider.value = savedAiProvider ?? DEFAULT_AI_PROVIDER;
+    els.prefDefaultAiProvider.addEventListener('change', () => {
+        setDefaultAiProvider(els.prefDefaultAiProvider.value);
+        queueSettingsCloudSync();
+    });
     if (els.prefTheme) {
         els.prefTheme.addEventListener('change', () => {
             const theme = THEME_VALUES.has(els.prefTheme.value) ? els.prefTheme.value : THEME_DEFAULT;
@@ -6186,6 +6272,12 @@ function wireEvents() {
             performEditorRedo();
         });
     }
+
+    document.getElementById('ai-place').addEventListener('click', () => {
+        if (state.viewMode === 'preview' && state.editor.editorContent.trim()) toggleClickEdit(true);
+        else pickAiInsertion();
+    });
+    document.getElementById('ai-place-number').addEventListener('click', () => pickAiInsertion());
 
     const modeButtons = [els.modeList, els.modePreview, els.modeContents, els.modeRaw];
     for (const btn of modeButtons) {

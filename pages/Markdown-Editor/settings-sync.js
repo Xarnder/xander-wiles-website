@@ -49,6 +49,7 @@ function sleep(ms) {
  *   listStripe?: string,
  *   listLayout?: string,
  *   defaultEditView?: string,
+ *   defaultAiProvider?: string,
  *   doubleTapCopy?: boolean,
  *   showFileExtensions?: boolean,
  *   blockingSave?: boolean,

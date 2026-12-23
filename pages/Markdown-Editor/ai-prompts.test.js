@@ -94,3 +94,16 @@ test('OpenAI preview respects independent preference toggles and uses provider f
     assert.match(request.input, /New title/);
     assert.equal(request.system_instruction, undefined);
 });
+
+test('both providers receive the exact gap only for targeted Add only requests', () => {
+    for (const provider of ['gemini', 'openai']) {
+        const prompt = options => {
+            const request = buildAiProviderRequest({ provider, task: 'revise', markdown: 'A', ...options });
+            return request.instructions || request.system_instruction;
+        };
+        assert.match(prompt({ addOnly: true, afterLine: 0 }), /Use afterLine 0 for every addition/);
+        assert.match(prompt({ addOnly: true, afterLine: 1 }), /Use afterLine 1 for every addition/);
+        assert.doesNotMatch(prompt({ addOnly: true }), /fixed the insertion position/);
+        assert.doesNotMatch(prompt({ addOnly: false, afterLine: 1 }), /fixed the insertion position/);
+    }
+});
