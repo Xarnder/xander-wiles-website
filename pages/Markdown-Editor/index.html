@@ -136,7 +136,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Archivo+Black&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=ai-placement-2">
+    <link rel="stylesheet" href="style.css?v=ai-sheet-1">
     <style>
         /* iOS paints a system-blue focus ring on <dialog showModal()>. Force greyscale in OLED. */
         html[data-theme="oled"] #saving-dialog,
@@ -263,10 +263,6 @@
                 </div>
                 <div id="editor-active" class="editor-active" hidden>
                     <div class="view-mode-dock">
-                        <div id="ai-place-tools" hidden>
-                            <button type="button" id="ai-place" class="btn btn-ghost">Insert with AI</button>
-                            <button type="button" id="ai-place-number" class="btn btn-ghost" hidden>By line number</button>
-                        </div>
                         <div id="view-mode-bar" class="view-mode-bar" role="toolbar" aria-label="Editor display mode" hidden>
                             <button type="button" class="view-mode-btn view-mode-btn--main" role="radio" aria-checked="false" data-view-mode="preview" id="mode-preview">Preview</button>
                             <button type="button" class="view-mode-btn view-mode-btn--main is-active" role="radio" aria-checked="true" data-view-mode="raw" id="mode-raw">Raw</button>
@@ -718,6 +714,10 @@
                     <button type="button" id="btn-redo" class="btn btn-ghost btn-icon btn-redo" hidden title="Redo (⌘/Ctrl+Shift+Z)" aria-label="Redo" disabled>
                         <span class="nav-action-icon nav-action-icon--redo" aria-hidden="true"></span>
                     </button>
+                    <button type="button" id="ai-place" class="btn btn-ghost btn-icon" hidden title="Insert with AI" aria-label="Insert with AI">
+                        <span aria-hidden="true">✦ AI</span>
+                    </button>
+                    <button type="button" id="ai-place-number" class="btn btn-ghost btn-icon" hidden title="Choose by line number" aria-label="Choose by line number" aria-haspopup="dialog" aria-controls="ai-place-dialog">#</button>
                     <button type="button" id="btn-editor-search" class="btn btn-ghost btn-icon" hidden aria-expanded="false" aria-controls="editor-search-bar" title="Search in file (⌘/Ctrl+F)" aria-label="Search in file">
                         <span class="nav-action-icon nav-action-icon--search" aria-hidden="true"></span>
                     </button>
@@ -977,6 +977,7 @@
                 <h2>File</h2>
                 <p id="editor-more-name" class="dialog-hint"></p>
                 <div class="item-actions-list">
+                    <button type="button" id="editor-more-search" class="btn btn-ghost btn-block item-action-btn" aria-controls="editor-search-bar" title="Search in file (⌘/Ctrl+F)">Search in file</button>
                     <button type="button" id="editor-more-insert-date" class="btn btn-ghost btn-block item-action-btn">Insert date</button>
                     <button type="button" id="editor-more-fill-dates" class="btn btn-ghost btn-block item-action-btn">Fill missing list dates…</button>
                     <button type="button" id="editor-more-show-dates" class="btn btn-ghost btn-block item-action-btn" aria-pressed="false">Show dates</button>
@@ -1140,21 +1141,32 @@
 
     <dialog id="ai-place-dialog" class="dialog" aria-labelledby="ai-place-title">
         <form class="dialog-body">
-            <h2 id="ai-place-title">Insert with AI</h2>
-            <label>After line <input type="number" min="0" step="1" required inputmode="numeric"> <span></span></label>
-            <div class="ai-gap" aria-live="polite">
-                <div></div><strong>New lines go here</strong><div></div>
+            <div class="ai-place-body">
+                <h2 id="ai-place-title"><span aria-hidden="true">✦</span> Insert with AI</h2>
+                <label class="ai-line-picker">After line
+                    <input type="number" min="0" step="1" required inputmode="numeric" enterkeyhint="done" aria-describedby="ai-place-error">
+                    <span></span>
+                </label>
+                <div class="ai-gap" aria-live="polite" aria-atomic="true">
+                    <div class="ai-source-line"><span></span><code></code></div>
+                    <strong>New lines go here</strong>
+                    <div class="ai-source-line"><span></span><code></code></div>
+                </div>
+                <p id="ai-place-error" role="status"></p>
+                <div class="ai-gap-steps" role="group" aria-label="Move insertion point">
+                    <button type="button" class="btn btn-ghost">Start</button>
+                    <button type="button" class="btn btn-ghost" aria-label="Move up one line">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg>
+                    </button>
+                    <button type="button" class="btn btn-ghost" aria-label="Move down one line">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>
+                    </button>
+                    <button type="button" class="btn btn-ghost">End</button>
+                </div>
             </div>
-            <div class="ai-gap-steps">
-                <button type="button" class="btn btn-ghost">Start</button>
-                <button type="button" class="btn btn-ghost" aria-label="Move up one line">↑</button>
-                <button type="button" class="btn btn-ghost" aria-label="Move down one line">↓</button>
-                <button type="button" class="btn btn-ghost">End</button>
-            </div>
-            <p role="status"></p>
             <div class="dialog-actions">
                 <button type="button" class="btn btn-ghost">Cancel</button>
-                <button type="submit" class="btn btn-primary">Continue to AI</button>
+                <button type="submit" class="btn btn-primary" autofocus>Continue to AI</button>
             </div>
         </form>
     </dialog>
@@ -1236,7 +1248,7 @@
         </form>
     </dialog>
 
-    <script type="module" src="app.js?v=151"></script>
+    <script type="module" src="app.js?v=152"></script>
 </body>
 
 </html>

@@ -2151,6 +2151,7 @@ function renderStructuredEditor(extra = {}) {
 
 function getEditorActionMode() {
     if (state.viewMode !== 'preview') return null;
+    if (state.clickEdit === 'ai') return 'ai-place';
     if (state.clickEdit) return 'click-edit';
     if (state.placingList && state.pendingImportList) return 'import-list';
     if (state.placingList) return 'insert-list';
@@ -2162,16 +2163,15 @@ function syncEditorActionLocks() {
     const els = getEls();
     const mode = getEditorActionMode();
     const locked = Boolean(mode);
-    const pickingAi = state.clickEdit === 'ai';
-    document.getElementById('ai-place-tools').hidden = !state.editor.fileId ||
-        state.editor.kind !== 'markdown' || !['raw', 'preview'].includes(state.viewMode) || isPreviewPureReader();
-    const place = document.getElementById('ai-place');
-    place.disabled = locked && !pickingAi;
-    place.title = pickingAi ? 'Cancel AI placement' : state.viewMode === 'raw'
-        ? 'Choose a gap at the cursor for new AI lines'
-        : 'Tap a block to choose where AI adds lines';
-    place.textContent = pickingAi ? 'Cancel AI placement' : 'Insert with AI';
-    document.getElementById('ai-place-number').hidden = !pickingAi;
+    const pickingAi = mode === 'ai-place';
+    const place = els.btnAiPlace;
+    place.hidden = els.viewEditor.hidden || !state.editor.fileId || state.editor.kind !== 'markdown' ||
+        !['raw', 'preview'].includes(state.viewMode) || isPreviewPureReader();
+    place.title = pickingAi ? 'Cancel AI placement' : 'Insert with AI';
+    place.setAttribute('aria-label', place.title);
+    place.classList.toggle('btn-click-edit--active', pickingAi);
+    place.firstElementChild.textContent = pickingAi ? '✕' : '✦ AI';
+    els.btnAiPlaceNumber.hidden = place.hidden || !pickingAi;
     const saving = state.editor.status === 'saving';
     const hasFile = Boolean(state.editor.fileId);
     const baseDisabled = saving || !hasFile;
@@ -2189,6 +2189,8 @@ function syncEditorActionLocks() {
         [els.btnUndo, 'undo'],
         [els.btnRedo, 'redo'],
         [els.btnEditorSearch, 'search'],
+        [els.btnAiPlace, 'ai-place'],
+        [els.btnAiPlaceNumber, 'ai-place'],
         [els.btnClickEdit, 'click-edit'],
         [els.btnInsertList, 'insert-list'],
         [els.btnEditorMore, 'import-list'],
@@ -2251,7 +2253,7 @@ function syncImportListButton() {
 function syncClickEditButton() {
     const els = getEls();
     if (!els.btnClickEdit) return;
-    const picking = state.viewMode === 'preview' && state.clickEdit;
+    const picking = state.viewMode === 'preview' && state.clickEdit === true;
     els.btnClickEdit.title = picking ? 'Cancel' : 'Edit here';
     els.btnClickEdit.setAttribute(
         'aria-label',
@@ -5912,6 +5914,10 @@ function wireEvents() {
             handleEditorMoreMenu();
         });
     }
+    els.editorMoreSearch.addEventListener('click', () => {
+        els.editorMoreDialog.close('cancel');
+        editorSearch.open();
+    });
     if (els.editorMoreImport && els.importListFile) {
         // Keep file-picker open in the same user gesture as the menu tap.
         els.editorMoreImport.addEventListener('click', () => {
@@ -6273,11 +6279,11 @@ function wireEvents() {
         });
     }
 
-    document.getElementById('ai-place').addEventListener('click', () => {
+    els.btnAiPlace.addEventListener('click', () => {
         if (state.viewMode === 'preview' && state.editor.editorContent.trim()) toggleClickEdit(true);
         else pickAiInsertion();
     });
-    document.getElementById('ai-place-number').addEventListener('click', () => pickAiInsertion());
+    els.btnAiPlaceNumber.addEventListener('click', () => pickAiInsertion());
 
     const modeButtons = [els.modeList, els.modePreview, els.modeContents, els.modeRaw];
     for (const btn of modeButtons) {

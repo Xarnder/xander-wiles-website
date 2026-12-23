@@ -137,7 +137,10 @@ export function bindUi() {
     els.editorLoading = document.getElementById('editor-loading');
     els.loadingFileName = document.getElementById('loading-file-name');
     els.editorActive = document.getElementById('editor-active');
+    els.btnAiPlace = document.getElementById('ai-place');
+    els.btnAiPlaceNumber = document.getElementById('ai-place-number');
     els.btnEditorSearch = document.getElementById('btn-editor-search');
+    els.editorMoreSearch = document.getElementById('editor-more-search');
     els.editorSearchBar = document.getElementById('editor-search-bar');
     els.editorSearchInput = document.getElementById('editor-search-input');
     els.editorSearchCount = document.getElementById('editor-search-count');
@@ -487,6 +490,10 @@ function syncNavActions(mode, options = {}) {
         els.navActionsFinder.classList.toggle('is-pinned-only', showPinned);
     }
     if (els.navActionsEditor) els.navActionsEditor.hidden = !showEditor;
+    if (mode !== 'editor' || !hasOpenFile) {
+        els.btnAiPlace.hidden = true;
+        els.btnAiPlaceNumber.hidden = true;
+    }
 
     if (els.navActions) {
         els.navActions.hidden = !(showFinderChrome || showEditor);
@@ -608,6 +615,8 @@ export function setEditorLoading(loading, fileName = '') {
         else els.loadingFileName.removeAttribute('title');
     }
     if (loading) {
+        els.btnAiPlace.hidden = true;
+        els.btnAiPlaceNumber.hidden = true;
         els.editorEmpty.hidden = true;
         els.editorActive.hidden = true;
         els.viewTitle.textContent = 'Opening…';
@@ -1800,6 +1809,10 @@ export function syncEditorChrome(state, options = {}) {
     const csvOpen = state.kind === 'csv' && Boolean(state.fileId);
     const textOpen = state.kind === 'text' && Boolean(state.fileId);
     const plainSheet = pdfOpen || csvOpen;
+    if (!editingDoc || state.kind !== 'markdown') {
+        els.btnAiPlace.hidden = true;
+        els.btnAiPlaceNumber.hidden = true;
+    }
     if (els.editorActive) {
         els.editorActive.classList.toggle('is-pdf', pdfOpen);
         els.editorActive.classList.toggle('is-csv', csvOpen);
@@ -1837,7 +1850,7 @@ export function syncEditorChrome(state, options = {}) {
         if (els.btnInsertList) els.btnInsertList.hidden = plainSheet || textOpen;
         if (els.btnClickEdit) els.btnClickEdit.hidden = plainSheet || textOpen;
         if (els.btnEditorMore) els.btnEditorMore.hidden = plainSheet || textOpen;
-        if (els.btnEditorSearch) els.btnEditorSearch.hidden = plainSheet;
+        if (els.btnEditorSearch) els.btnEditorSearch.hidden = !textOpen;
     } else {
         els.viewTitle.classList.remove('view-title--doc');
         els.viewTitle.removeAttribute('title');
@@ -1887,6 +1900,8 @@ export function syncEditorChrome(state, options = {}) {
     setActionDisabled(els.btnInsertList, 'insert-list', baseDisabled);
     setActionDisabled(els.btnClickEdit, 'click-edit', baseDisabled);
     setActionDisabled(els.btnEditorSearch, 'search', baseDisabled);
+    setActionDisabled(els.btnAiPlace, 'ai-place', baseDisabled);
+    setActionDisabled(els.btnAiPlaceNumber, 'ai-place', baseDisabled);
     // Undo/redo enabled state is owned by syncUndoRedoButtons in app.js
     // (needs history stack); only force-disable while action-locked / saving.
     if (actionLocked || baseDisabled) {
