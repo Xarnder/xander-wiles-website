@@ -29,6 +29,7 @@ function waitForGis() {
             }
             if (Date.now() - started > 15000) {
                 clearInterval(timer);
+                gisReadyPromise = null;
                 reject(new Error('Google Identity Services failed to load. Check your network and try again.'));
             }
         }, 50);
@@ -150,14 +151,23 @@ export function isSignedIn() {
 
 /**
  * Request a Drive access token via GIS.
- * @param {{ prompt?: '' | 'consent' }} [options]
+ * @param {{ prompt?: '' | 'consent', restore?: boolean }} [options]
  */
 export async function requestAccessToken(options = {}) {
     await waitForGis();
     const client = ensureTokenClient();
 
     return new Promise((resolve, reject) => {
+        // A blocked silent request may never call back in a standalone PWA.
+        // Retire that client so a late response cannot complete a manual login.
+        const timer = options.restore ? setTimeout(() => {
+            if (tokenClient === client) tokenClient = null;
+            reject(new Error('Google session timed out. Sign in again.'));
+        }, 15000) : null;
+
         client.callback = (response) => {
+            clearTimeout(timer);
+            if (client !== tokenClient) return;
             if (response.error) {
                 reject(new Error(response.error_description || response.error || 'Sign-in failed'));
                 return;
@@ -179,6 +189,7 @@ export async function requestAccessToken(options = {}) {
             }
             client.requestAccessToken(request);
         } catch (err) {
+            clearTimeout(timer);
             reject(err instanceof Error ? err : new Error(String(err)));
         }
     });
@@ -200,7 +211,7 @@ export async function tryRestoreSession() {
     if (!rememberSignInEnabled()) return false;
 
     try {
-        await requestAccessToken({ prompt: '' });
+        await requestAccessToken({ prompt: '', restore: true });
         return Boolean(getAccessToken());
     } catch {
         return false;

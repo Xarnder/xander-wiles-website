@@ -1,4 +1,4 @@
-const CACHE_NAME = 'md-editor-shell-v226';
+const CACHE_NAME = 'md-editor-shell-v229';
 const OWNED_PREFIX = 'md-editor-shell-';
 
 const ASSETS = [
@@ -11,6 +11,8 @@ const ASSETS = [
     './dates.js',
     './drive.js',
     './editor.js',
+    './conflict-diff.js',
+    './conflict-review.js',
     './ui.js',
     './view-mode-picker.js',
     './ai.js',

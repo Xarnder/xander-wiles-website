@@ -136,7 +136,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Archivo+Black&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=ai-drag-1">
+    <link rel="stylesheet" href="style.css?v=startup-1">
     <style>
         /* iOS paints a system-blue focus ring on <dialog showModal()>. Force greyscale in OLED. */
         html[data-theme="oled"] #saving-dialog,
@@ -164,7 +164,27 @@
 </head>
 
 <body>
-    <div id="app" class="app">
+    <div id="startup-screen">
+        <svg class="startup-icon" viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="40" cy="40" r="36" opacity=".13"/>
+            <circle class="startup-arc" cx="40" cy="40" r="36" stroke-dasharray="62 165"/>
+            <path d="M21 53V29a4 4 0 0 1 4-4h10l6 6h14a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H25a4 4 0 0 1-4-4Z" fill="var(--accent-soft)"/>
+            <path d="M30 40h20M30 47h12"/>
+        </svg>
+        <strong>Markdown Editor</strong>
+        <span id="startup-message" role="status">Opening editor…</span>
+        <button id="startup-retry" class="btn btn-ghost" type="button" hidden>Reload app</button>
+    </div>
+    <script>
+        // Offer recovery even if the main module fails to download.
+        document.getElementById('startup-retry').onclick = function () { location.reload(); };
+        window.editorStartupTimer = setTimeout(function () {
+            if (!document.getElementById('startup-screen').hidden) {
+                document.getElementById('startup-retry').hidden = false;
+            }
+        }, 15000);
+    </script>
+    <div id="app" class="app" inert>
         <div class="context-strip">
             <div class="context-strip-main">
                 <h1 id="view-title" class="view-title">Markdown Editor</h1>
@@ -262,6 +282,37 @@
                     </div>
                 </div>
                 <div id="editor-active" class="editor-active" hidden>
+                    <div id="editor-search-bar" class="editor-search-bar" hidden aria-hidden="true" role="search" aria-label="Find and replace">
+                        <div class="find-row">
+                            <div class="find-field">
+                                <textarea id="editor-search-input" rows="1" aria-label="Find in file" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Find in file…"></textarea>
+                                <button type="button" id="editor-search-count" aria-expanded="false" aria-controls="editor-search-results" title="Browse matches" aria-live="polite" disabled></button>
+                            </div>
+                            <button type="button" id="editor-search-prev" aria-label="Previous match" title="Previous (Shift+Enter)">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg>
+                            </button>
+                            <button type="button" id="editor-search-next" aria-label="Next match" title="Next (Enter)">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>
+                            </button>
+                            <button type="button" id="editor-search-close" aria-label="Close search" title="Close (Esc)">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                            </button>
+                        </div>
+                        <div class="find-options">
+                            <label><input id="editor-search-case" type="checkbox"><span>Match case</span></label>
+                            <label><input id="editor-search-word" type="checkbox"><span>Whole word</span></label>
+                            <button type="button" id="editor-replace-toggle" aria-expanded="false" aria-controls="editor-replace-panel">Replace</button>
+                        </div>
+                        <div id="editor-replace-panel" hidden>
+                            <div class="find-row">
+                                <textarea id="editor-replace-input" rows="1" aria-label="Replace with" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Replace with…"></textarea>
+                                <button type="button" id="editor-replace-once">Replace</button>
+                                <button type="button" id="editor-replace-all">Replace all</button>
+                            </div>
+                            <div id="editor-replace-status" role="status"></div>
+                        </div>
+                        <div id="editor-search-results" role="region" aria-label="Matching passages" hidden></div>
+                    </div>
                     <div class="view-mode-dock">
                         <div id="view-mode-bar" class="view-mode-bar" role="toolbar" aria-label="Editor display mode" hidden>
                             <button type="button" class="view-mode-btn view-mode-btn--main" role="radio" aria-checked="false" data-view-mode="preview" id="mode-preview">Preview</button>
@@ -296,7 +347,10 @@
                         <div id="lists-root" class="lists-root" hidden></div>
                         <article id="markdown-preview" class="md-preview" hidden aria-label="Markdown preview"></article>
                         <label class="sr-only" for="editor">Markdown content</label>
-                        <textarea id="editor" class="editor" spellcheck="true" autocomplete="off" autocapitalize="off"></textarea>
+                        <div class="raw-surface">
+                            <div id="editor-search-mirror" class="editor" aria-hidden="true" hidden></div>
+                            <textarea id="editor" class="editor" spellcheck="true" autocomplete="off" autocapitalize="off"></textarea>
+                        </div>
                     </div>
                     <div id="list-selection-toolbar" class="list-selection-toolbar" role="group" aria-label="Selected list items" hidden>
                         <div class="list-selection-summary">
@@ -604,7 +658,8 @@
                         <a href="https://drive.google.com" target="_blank" rel="noopener noreferrer">drive.google.com</a>.
                     </p>
                     <ul class="settings-tips">
-                        <li><kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>F</kbd> searches inside the open markdown file.</li>
+                        <li><kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>F</kbd> searches the open file. Tap the match count to browse results.</li>
+                        <li><kbd>Ctrl</kbd>+<kbd>H</kbd> or <kbd>⌘</kbd>+<kbd>Option</kbd>+<kbd>F</kbd> opens Replace in Raw. Use Enter to replace once or Alt+Enter for a new line.</li>
                         <li><kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>S</kbd> saves the open file.</li>
                         <li>Tap <strong>+ Note</strong> for a markdown note. Long-press it (or right-click / <kbd>Shift</kbd>+<kbd>Enter</kbd>) to create a <strong>text (.txt)</strong> or <strong>CSV</strong> file instead.</li>
                         <li><strong>Preview</strong> shows formatted markdown and ranked lists (tap the pen to edit a list). Use <strong>Edit here</strong> then tap text to jump into <strong>Raw</strong> at that spot. <strong>List</strong> focuses on lists only. <strong>Raw</strong> is the full file text. Turn on <strong>Pure reader</strong> in the Edit ⋮ menu to lock Preview (no list buttons, long-press, or mini editor) when handing the device to someone.</li>
@@ -673,24 +728,6 @@
 
         <nav id="nav-bar" class="nav-bar" aria-label="App navigation" hidden>
             <div id="nav-actions" class="nav-actions" hidden>
-                <div id="editor-search-bar" class="editor-search-bar" hidden aria-hidden="true" role="search" aria-label="Find in markdown">
-                    <label class="sr-only" for="editor-search-input">Find</label>
-                    <input id="editor-search-input" class="editor-search-input" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Find in file…">
-                    <div class="editor-search-controls">
-                        <span id="editor-search-count" class="editor-search-count" aria-live="polite"></span>
-                        <label class="editor-search-opt" title="Match case">
-                            <input id="editor-search-case" type="checkbox">
-                            <span>Aa</span>
-                        </label>
-                        <label class="editor-search-opt" title="Whole word">
-                            <input id="editor-search-word" type="checkbox">
-                            <span>W</span>
-                        </label>
-                        <button type="button" id="editor-search-prev" class="btn btn-ghost btn-small editor-search-nav" aria-label="Previous match" title="Previous (Shift+Enter)">↑</button>
-                        <button type="button" id="editor-search-next" class="btn btn-ghost btn-small editor-search-nav" aria-label="Next match" title="Next (Enter)">↓</button>
-                        <button type="button" id="editor-search-close" class="btn btn-ghost btn-small editor-search-close" aria-label="Close search" title="Close (Esc)">✕</button>
-                    </div>
-                </div>
                 <div id="nav-actions-finder" class="nav-actions-panel" hidden>
                     <div class="browse-mode-row" role="group" aria-label="Browse location">
                         <button type="button" id="btn-mode-folders" class="btn btn-ghost btn-mode is-active">My Drive</button>
@@ -977,7 +1014,7 @@
                 <h2>File</h2>
                 <p id="editor-more-name" class="dialog-hint"></p>
                 <div class="item-actions-list">
-                    <button type="button" id="editor-more-search" class="btn btn-ghost btn-block item-action-btn" aria-controls="editor-search-bar" title="Search in file (⌘/Ctrl+F)">Search in file</button>
+                    <button type="button" id="editor-more-search" class="btn btn-ghost btn-block item-action-btn" aria-controls="editor-search-bar" title="Search in file (⌘/Ctrl+F)">Find and replace</button>
                     <button type="button" id="editor-more-insert-date" class="btn btn-ghost btn-block item-action-btn">Insert date</button>
                     <button type="button" id="editor-more-fill-dates" class="btn btn-ghost btn-block item-action-btn">Fill missing list dates…</button>
                     <button type="button" id="editor-more-show-dates" class="btn btn-ghost btn-block item-action-btn" aria-pressed="false">Show dates</button>
@@ -1209,37 +1246,38 @@
         </form>
     </dialog>
 
-    <dialog id="conflict-dialog" class="dialog dialog--warn">
-        <form method="dialog" class="dialog-body">
-            <h2>Changed elsewhere</h2>
-            <p>
-                This document was updated in another tab or device since you opened it.
-                Choose which version to keep. Both are preserved until you decide.
-            </p>
-            <div class="dialog-actions dialog-actions--triple">
-                <button type="submit" value="review" class="btn btn-ghost">Review</button>
-                <button type="submit" value="use-drive" class="btn btn-ghost">Use Drive version</button>
-                <button type="submit" value="keep-mine" class="btn btn-primary">Keep my version</button>
-            </div>
+    <dialog id="conflict-review-dialog" class="dialog" aria-labelledby="compare-title">
+        <form method="dialog" class="compare-layout">
+            <header class="compare-header">
+                <div class="compare-heading">
+                    <div>
+                        <h2 id="compare-title">Changed elsewhere</h2>
+                        <p id="compare-name"></p>
+                    </div>
+                    <button type="submit" id="conflict-review-close" value="cancel" class="btn btn-ghost" autofocus>Close</button>
+                </div>
+                <div class="compare-views" role="group" aria-label="Comparison view">
+                    <button type="button" class="btn" data-view="changes">Changes</button>
+                    <button type="button" class="btn" data-view="mine">My version</button>
+                    <button type="button" class="btn" data-view="drive">Drive</button>
+                </div>
+                <div class="compare-nav">
+                    <span id="compare-count" role="status"></span>
+                    <button type="button" class="btn btn-ghost" id="compare-prev" aria-label="Previous change">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg>
+                    </button>
+                    <button type="button" class="btn btn-ghost" id="compare-next" aria-label="Next change">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>
+                    </button>
+                </div>
+            </header>
+            <div id="compare-content" tabindex="0" role="region" aria-label="Version comparison"></div>
+            <footer class="compare-footer">
+                <p>Choose which version to keep. Close to decide later.</p>
+                <button type="submit" id="conflict-review-keep-mine" value="keep-mine" class="btn btn-primary">Keep my version</button>
+                <button type="submit" id="conflict-review-use-drive" value="use-drive" class="btn btn-ghost">Use Drive version</button>
+            </footer>
         </form>
-    </dialog>
-
-    <dialog id="conflict-review-dialog" class="dialog dialog--history-preview">
-        <div class="dialog-body history-preview-body">
-            <div class="history-preview-header">
-                <h2>Review both versions</h2>
-                <p class="dialog-hint">Your editor text is on top; Drive’s version is below. Copy what you need, then choose.</p>
-            </div>
-            <label class="conflict-review-label" for="conflict-review-local">Your version</label>
-            <pre id="conflict-review-local" class="history-preview-text conflict-review-pane" tabindex="0"></pre>
-            <label class="conflict-review-label" for="conflict-review-drive">Drive version</label>
-            <pre id="conflict-review-drive" class="history-preview-text conflict-review-pane" tabindex="0"></pre>
-            <div class="history-preview-actions">
-                <button type="button" id="conflict-review-keep-mine" class="btn btn-primary">Keep my version</button>
-                <button type="button" id="conflict-review-use-drive" class="btn btn-ghost">Use Drive version</button>
-                <button type="button" id="conflict-review-close" class="btn btn-ghost">Close</button>
-            </div>
-        </div>
     </dialog>
 
     <dialog id="name-version-dialog" class="dialog">
@@ -1255,7 +1293,7 @@
         </form>
     </dialog>
 
-    <script type="module" src="app.js?v=152"></script>
+    <script type="module" src="app.js?v=155"></script>
 </body>
 
 </html>

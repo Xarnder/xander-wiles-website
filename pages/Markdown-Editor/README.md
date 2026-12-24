@@ -18,7 +18,7 @@ Live path: `/pages/Markdown-Editor/`
 11. **Undo / Redo** survive autosave — Edit toolbar buttons (mobile) plus ⌘/Ctrl+Z and ⌘/Ctrl+Shift+Z / Ctrl+Y
 12. **Version history** — Edit ⋮ → Version history lists Drive revisions; Preview (read-only) or Restore (uploads that text as a **new** current version; older revisions stay available)
 13. **Large-change guard** — big deletes/replacements delay autosave, then pin the *previous* Drive revision **after** a successful save (Drive cannot pin the live head). Pin failure never blocks saving.
-14. **Conflict check** — if Drive’s file *text* changed elsewhere, Save asks Keep mine / Use Drive / Review. Version bumps from our own pins are ignored.
+14. **Conflict check** — if Drive’s file *text* changed elsewhere, Save opens a full-screen comparison. Browse highlighted changes or switch between My version and Drive to read either file. Keep my version saves your text over Drive, Use Drive version replaces your local draft, and Close leaves the conflict unresolved. Version bumps from our own pins are ignored.
 15. **Named versions** — Edit ⋮ → Name this version… protects the current revision with a label in History
 16. **Pinned / Finder / Settings** keep the open file in memory and save in the background. Tapping **Save** (default) shows a “Saving in progress” lock until Drive finishes; autosave never blocks the screen. You can turn the lock off in Settings after a warning. The unsaved-file prompt still appears when opening a different file or signing out.
 
@@ -179,7 +179,7 @@ npm run preview
 - `site.webmanifest` + Apple meta tags for Add to Home Screen
 - `sw.js` caches the **app shell** only (HTML/CSS/JS). Drive API traffic is never cached.
 
-After a deploy, you may need one refresh for the new service worker.
+On launch, the editor waits for session and settings restoration, then opens Pinned if you have shortcuts or loads the last accessible Finder folder. A slow startup offers **Reload app** after 15 seconds. Service worker updates take effect on the next page load without interrupting your current session.
 
 ## Out of scope (MVP)
 
@@ -214,5 +214,6 @@ Drive for Desktop often puts Mac folders under **Computers** in [drive.google.co
 ### In-app options
 
 - **Computers** tab: best-effort list of computer roots, then normal folder browsing inside.
+- **Find and replace** in the editor menu searches visible Preview text or the full Raw source. Tap the match count for a list of passages. Use Enter / Shift+Enter to navigate and Alt+Enter to insert a newline. Replace opens Raw so you can review exactly which Markdown will change. Replacements are literal, an empty replacement deletes matches, and Replace all is one undo step.
 - **Find .md**: account-wide name search.
 - Lists always show **markdown files above folders**.

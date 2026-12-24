@@ -1,3 +1,4 @@
+import { promptConflictReview } from './conflict-review.js';
 import {
     isConfigured,
     LAST_FOLDER_KEY,
@@ -193,8 +194,6 @@ import {
     getEls,
     openHistoryDialog,
     openHistoryPreviewDialog,
-    promptConflictDialog,
-    promptConflictReview,
     promptForName,
     promptItemActions,
     promptFileTextColor,
@@ -404,6 +403,7 @@ function syncEditorChrome(ed = state.editor, options = {}) {
     if (!options.quiet) syncAutosaveFromEditorState();
     else if (options.syncAutosave) syncAutosaveFromEditorState();
     syncEditHistoryButtons(ed);
+    editorSearch?.sync();
 }
 
 function syncEditHistoryButtons(ed = state.editor) {
@@ -1930,8 +1930,8 @@ async function renderPinnedView() {
 
 function showPinnedView() {
     showAppView('pinned');
-    renderPinnedView().catch(() => {});
     setStatus(readPinnedItems().length ? '' : 'Pin notes or folders from Finder');
+    return renderPinnedView();
 }
 
 function writeViewMode(fileId, mode) {
@@ -2419,9 +2419,9 @@ function applyViewMode(mode, {
         syncImportListButton();
         syncClickEditButton();
         const go = () => {
-            const searchOpen = Boolean(editorSearch?.isOpen());
-            const shouldFocus =
-                !searchOpen && (focusEditor || selectWord || rawFocusOffset != null || focusLine != null);
+            if (editorSearch?.isOpen() && els.editorSearchInput.value) return;
+            const shouldFocus = !editorSearch?.isOpen() &&
+                (focusEditor || selectWord || rawFocusOffset != null || focusLine != null);
             if (rawFocusOffset != null) {
                 scrollTextareaToOffset(els.editor, rawFocusOffset, {
                     selectWord: Boolean(selectWord),
@@ -2450,7 +2450,9 @@ function applyViewMode(mode, {
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
                 if (state.editor.fileId !== fileId || state.viewMode !== mode || els.viewEditor.hidden) return;
-                scrollListsRootToAnchor(els.listsRoot, previewAnchor);
+                if (!editorSearch?.isOpen() || !els.editorSearchInput.value) {
+                    scrollListsRootToAnchor(els.listsRoot, previewAnchor);
+                }
             });
         });
     }
@@ -2628,8 +2630,13 @@ async function jumpToFolderCrumb(index) {
     await refreshBrowse(true);
 }
 
+// Folder navigation, search and Computers all render into the same list.
+// Only the latest request may publish rows, pagination, errors or busy state.
+let browseRequest = 0;
+
 async function loadBrowse(reset = true) {
     const folder = currentFolder();
+    const request = ++browseRequest;
     state.loadingFolder = true;
     if (reset) clearFolderFilter();
     setFinderLoading(false);
@@ -2656,6 +2663,7 @@ async function loadBrowse(reset = true) {
             (token) => listFolder(folder.id, token, { sortMode: readFinderSort() }),
             pageToken
         );
+        if (request !== browseRequest) return;
         if (reset) {
             state.files = result.files;
         } else {
@@ -2670,15 +2678,19 @@ async function loadBrowse(reset = true) {
             setStatus(state.files.length ? '' : 'This folder is empty — create a note or folder.');
         }
     } catch (err) {
+        if (request !== browseRequest) return;
         setStatus(err.message || 'Failed to list folder', 'error');
         setLoadMoreVisible(Boolean(state.nextPageToken));
     } finally {
-        state.loadingFolder = false;
-        setLoadMoreBusy(false);
+        if (request === browseRequest) {
+            state.loadingFolder = false;
+            setLoadMoreBusy(false);
+        }
     }
 }
 
 async function loadSearch(reset = true) {
+    const request = ++browseRequest;
     state.loadingFolder = true;
     if (reset) clearFolderFilter();
     setFinderLoading(false);
@@ -2703,6 +2715,7 @@ async function loadSearch(reset = true) {
             (token) => searchMarkdownFiles(state.searchQuery, token, { sortMode: readFinderSort() }),
             pageToken
         );
+        if (request !== browseRequest) return;
         if (reset) {
             state.files = result.files;
         } else {
@@ -2717,15 +2730,19 @@ async function loadSearch(reset = true) {
                 : 'No markdown files found.'
         );
     } catch (err) {
+        if (request !== browseRequest) return;
         setStatus(err.message || 'Search failed', 'error');
         setLoadMoreVisible(Boolean(state.nextPageToken));
     } finally {
-        state.loadingFolder = false;
-        setLoadMoreBusy(false);
+        if (request === browseRequest) {
+            state.loadingFolder = false;
+            setLoadMoreBusy(false);
+        }
     }
 }
 
 async function loadComputers(reset = true) {
+    const request = ++browseRequest;
     state.loadingFolder = true;
     if (reset) clearFolderFilter();
     setBrowseModeUi('computers');
@@ -2746,7 +2763,7 @@ async function loadComputers(reset = true) {
             setFinderLoading(true, 'Looking for Computers in Google Drive…');
             const computers = await listComputerRootFolders();
             // User may have switched away while the slow Computers scan ran.
-            if (state.browseMode !== 'computers') return;
+            if (request !== browseRequest) return;
             state.files = computers;
             state.nextPageToken = null;
             setFinderLoading(false);
@@ -2776,7 +2793,7 @@ async function loadComputers(reset = true) {
             (token) => listFolder(folder.id, token, { sortMode: readFinderSort() }),
             pageToken
         );
-        if (state.browseMode !== 'computers') return;
+        if (request !== browseRequest) return;
         if (reset) {
             state.files = result.files;
         } else {
@@ -2787,13 +2804,15 @@ async function loadComputers(reset = true) {
         setLoadMoreVisible(Boolean(state.nextPageToken));
         setStatus(state.files.length ? '' : 'No folders, notes, text files, CSVs, or images here.');
     } catch (err) {
+        if (request !== browseRequest) return;
         setFinderLoading(false);
         setStatus(err.message || 'Failed to load Computers', 'error');
         setLoadMoreVisible(Boolean(state.nextPageToken));
     } finally {
-        state.loadingFolder = false;
-        setLoadMoreBusy(false);
-        if (state.browseMode !== 'computers') setFinderLoading(false);
+        if (request === browseRequest) {
+            state.loadingFolder = false;
+            setLoadMoreBusy(false);
+        }
     }
 }
 
@@ -3131,7 +3150,6 @@ async function handleOpenPinnedEntry(pinned, context = {}) {
         // If parent is known and not root, still open the pinned folder directly
         showAppView('finder');
         await loadBrowse(true);
-        setStatus(`Opened pinned folder ${meta.name || ''}`, 'ok');
         return;
     }
 
@@ -5165,7 +5183,7 @@ function rememberConflict(fileId, snapshot, driveContent, driveVersion, headRevi
     const ed = state.editor;
     pendingConflict = {
         fileId,
-        localContent: state.editor.fileId === fileId ? ed.editorContent || snapshot : snapshot,
+        localContent: state.editor.fileId === fileId ? ed.editorContent ?? snapshot : snapshot,
         driveContent,
         driveVersion,
         headRevisionId,
@@ -5473,15 +5491,13 @@ async function resolvePendingConflict() {
         if (!conflict || !ed.fileId || conflict.fileId !== ed.fileId) return;
 
         flushCurrentEditorContent();
-        const liveLocal = ed.editorContent || conflict.localContent;
-
-        let choice = await promptConflictDialog();
-        if (choice === 'review') {
-            choice = await promptConflictReview({
-                localText: liveLocal,
-                driveText: conflict.driveContent,
-            });
-        }
+        const liveLocal = ed.editorContent ?? conflict.localContent;
+        const choice = await promptConflictReview({
+            fileName: ed.fileName,
+            localText: liveLocal,
+            driveText: conflict.driveContent,
+        });
+        if (state.editor.fileId !== conflict.fileId || pendingConflict !== conflict) return;
         if (!choice) {
             ed.status = 'conflict';
             syncEditorChrome(ed);
@@ -5628,7 +5644,7 @@ async function switchAppMode(mode) {
     }
 
     if (mode === 'pinned') {
-        showPinnedView();
+        await showPinnedView();
         return;
     }
 
@@ -5651,7 +5667,7 @@ async function signIn() {
     setStatus('Waiting for Google…');
     try {
         await requestAccessToken();
-        await afterSignedIn();
+        await runStartup(afterSignedIn);
     } catch (err) {
         setStatus(err.message || 'Sign-in cancelled or failed', 'error');
     }
@@ -5693,6 +5709,9 @@ async function signOut() {
     clearAiHistoryView();
     clearToken({ revoke: true, forget: true });
     state.editor = createEditorState();
+    browseRequest++;
+    state.loadingFolder = false;
+    state.nextPageToken = null;
     state.files = [];
     state.browseMode = 'folder';
     state.searchQuery = '';
@@ -5713,65 +5732,78 @@ async function signOut() {
     setStatus('');
 }
 
+function startupMessage(message) {
+    document.getElementById('startup-message').textContent = message;
+}
+
+// Keep the app laid out for Finder measurements, but inaccessible until
+// the opening view has settled. Also used after interactive Google sign-in.
+async function runStartup(start) {
+    const screen = document.getElementById('startup-screen');
+    const app = document.getElementById('app');
+    const retry = document.getElementById('startup-retry');
+    app.inert = true;
+    screen.hidden = false;
+    retry.hidden = true;
+    const timer = window.editorStartupTimer ?? setTimeout(() => { retry.hidden = false; }, 15000);
+    delete window.editorStartupTimer;
+    try {
+        await start();
+        app.inert = false;
+        screen.hidden = true;
+    } catch (err) {
+        console.error('Editor startup failed', err);
+        startupMessage('Could not open the editor. Please try again.');
+        retry.hidden = false;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 async function afterSignedIn() {
-    setStatus('');
-    state.browseMode = 'folder';
-
-    const hadLocalPins = readPinnedItems().length > 0;
-    if (hadLocalPins) showPinnedView();
-
-    setStatus('Restoring settings…');
+    startupMessage('Restoring settings…');
     await syncSettingsFromCloud();
-    setStatus('');
 
+    // Resolve the initial path before exposing any folder navigation.
     const remembered = readRememberedFolder();
+    state.browseMode = 'folder';
+    state.folderStack = [{ id: ROOT_FOLDER_ID, name: ROOT_FOLDER_NAME }];
     if (remembered && remembered !== ROOT_FOLDER_ID) {
-        state.folderStack = [{ id: ROOT_FOLDER_ID, name: ROOT_FOLDER_NAME }];
+        startupMessage('Restoring your folder…');
         try {
             const meta = await getFileMetadata(remembered);
             if (isFolder(meta)) {
                 state.folderStack.push({ id: meta.id, name: meta.name || 'Folder' });
+                pinnedMetaCache.set(meta.id, meta);
             }
         } catch {
-            state.folderStack = [{ id: ROOT_FOLDER_ID, name: ROOT_FOLDER_NAME }];
+            // Deleted or inaccessible folder. Keep My Drive as the starting path.
         }
     }
 
-    // Prefer Pinned when the user has shortcuts; Finder stays one tap away.
+    // Finder fetches its own listing when opened. A background load here
+    // could finish after a tap on a pin and replace the new folder's rows.
     if (readPinnedItems().length) {
-        showPinnedView();
-        // Warm Finder listing in the background for when they switch tabs
-        loadBrowse(true).catch(() => {});
-        return;
+        startupMessage('Loading pinned items…');
+        await showPinnedView();
+    } else {
+        startupMessage('Loading folder…');
+        showAppView('finder');
+        await loadBrowse(true);
     }
-
-    showAppView('finder');
-    await loadBrowse(true);
 }
 
 function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
-    // Only reload when an already-controlling worker is replaced (app update).
-    // The first install must not refresh, or sign-in and the settings pull restart.
-    if (navigator.serviceWorker.controller) {
-        let refreshing = false;
-        navigator.serviceWorker.addEventListener('controllerchange', () => {
-            if (refreshing) return;
-            refreshing = true;
-            const reload = () => window.location.reload();
-            if (canPushSettingsToCloud()) {
-                flushCloudSettingsSave(buildSettingsSnapshot).finally(reload);
-                window.setTimeout(reload, 1200);
-                return;
-            }
-            reload();
-        });
-    }
-    window.addEventListener('load', () => {
+    // A new worker can claim this window well after launch. Keep the current
+    // session intact and pick up the new shell on the next navigation.
+    const register = () => {
         navigator.serviceWorker.register('./sw.js').catch((err) => {
             console.warn('SW registration failed', err);
         });
-    });
+    };
+    if (document.readyState === 'complete') register();
+    else window.addEventListener('load', register, { once: true });
 }
 
 function wireEvents() {
@@ -5779,20 +5811,38 @@ function wireEvents() {
 
     editorSearch = createEditorSearch({
         getEls,
-        getText: () => {
-            flushCurrentEditorContent();
-            return getEls().editor?.value ?? state.editor.editorContent ?? '';
-        },
         getViewMode: () => state.viewMode,
-        getHighlightRoot: () => getEls().listsRoot,
-        isActive: () => {
-            const nodes = getEls();
-            return Boolean(state.editor.fileId && nodes.viewEditor && !nodes.viewEditor.hidden);
+        getHighlightRoot: () => els.listsRoot,
+        isActive: () => Boolean(state.editor.fileId && !els.viewEditor.hidden &&
+            ['markdown', 'text'].includes(state.editor.kind) && state.editor.status !== 'loading'),
+        canReplace: () => !isPreviewPureReader() && !getEditorActionMode(),
+        enterRaw(hit) {
+            const block = hit?.closest('[data-md-line]');
+            const segment = block?.closest('.md-preview--segment');
+            const segIndex = Number(segment?.dataset.segIndex ?? block?.dataset.previewSegIndex);
+            let caret;
+            if (block && Number.isFinite(segIndex) && state.documentModel) {
+                const range = document.createRange();
+                range.selectNodeContents(block);
+                range.setEndBefore(hit);
+                caret = offsetFromPreviewAnchor(state.documentModel, segIndex, block.dataset.mdLine, {
+                    prefix: range.toString(), word: hit.textContent, blockText: block.textContent,
+                });
+            }
+            applyViewMode('raw', { persist: true, focusOffset: 0 });
+            return caret;
         },
-        onStatus: setStatus,
-        onLayout: () => {
-            // Find bar lives in the bottom nav — remeasure padding when it opens/closes.
-            requestAnimationFrame(() => syncNavLayout());
+        applyEdit(text, caret) {
+            editHistory.closeGroup();
+            noteUserEditBoundary(els.editor.value);
+            const top = els.editor.scrollTop;
+            els.editor.value = text;
+            els.editor.setSelectionRange(caret, caret);
+            els.editor.scrollTop = top;
+            setEditorText(state.editor, text);
+            editHistory.touch(text);
+            editHistory.closeGroup();
+            syncEditorChrome(state.editor);
         },
     });
     editorSearch.bind();
@@ -6313,6 +6363,8 @@ function wireEvents() {
             if (hasOpenFile()) saveCurrentFile({ blocking: true });
             return;
         }
+        if ((key === 'z' || key === 'y') && els.editorSearchBar.contains(event.target) &&
+            event.target instanceof HTMLTextAreaElement) return;
         if ((event.metaKey || event.ctrlKey) && key === 'z') {
             // Own the undo stack so autosave cannot strand the user without recovery.
             const target = event.target;
@@ -6429,15 +6481,15 @@ async function boot() {
         return;
     }
 
-    showView('login');
-    setStatus('Restoring session…');
+    startupMessage('Restoring session…');
     const restored = await tryRestoreSession();
     if (restored) {
         await afterSignedIn();
         return;
     }
 
+    showView('login');
     setStatus('');
 }
 
-boot();
+runStartup(boot);

@@ -97,13 +97,6 @@ export function bindUi() {
     els.historyPreviewClose = document.getElementById('history-preview-close');
     els.historyRestoreDialog = document.getElementById('history-restore-dialog');
     els.historyRestoreMeta = document.getElementById('history-restore-meta');
-    els.conflictDialog = document.getElementById('conflict-dialog');
-    els.conflictReviewDialog = document.getElementById('conflict-review-dialog');
-    els.conflictReviewLocal = document.getElementById('conflict-review-local');
-    els.conflictReviewDrive = document.getElementById('conflict-review-drive');
-    els.conflictReviewKeepMine = document.getElementById('conflict-review-keep-mine');
-    els.conflictReviewUseDrive = document.getElementById('conflict-review-use-drive');
-    els.conflictReviewClose = document.getElementById('conflict-review-close');
     els.nameVersionDialog = document.getElementById('name-version-dialog');
     els.nameVersionForm = document.getElementById('name-version-form');
     els.nameVersionInput = document.getElementById('name-version-input');
@@ -143,6 +136,14 @@ export function bindUi() {
     els.editorMoreSearch = document.getElementById('editor-more-search');
     els.editorSearchBar = document.getElementById('editor-search-bar');
     els.editorSearchInput = document.getElementById('editor-search-input');
+    els.editorSearchMirror = document.getElementById('editor-search-mirror');
+    els.editorSearchResults = document.getElementById('editor-search-results');
+    els.editorReplaceToggle = document.getElementById('editor-replace-toggle');
+    els.editorReplacePanel = document.getElementById('editor-replace-panel');
+    els.editorReplaceInput = document.getElementById('editor-replace-input');
+    els.editorReplaceOnce = document.getElementById('editor-replace-once');
+    els.editorReplaceAll = document.getElementById('editor-replace-all');
+    els.editorReplaceStatus = document.getElementById('editor-replace-status');
     els.editorSearchCount = document.getElementById('editor-search-count');
     els.editorSearchCase = document.getElementById('editor-search-case');
     els.editorSearchWord = document.getElementById('editor-search-word');
@@ -3550,114 +3551,8 @@ export function promptRestoreRevision(meta = '') {
     });
 }
 
-/** @type {Promise<'keep-mine'|'use-drive'|'review'|null> | null} */
-let conflictDialogInFlight = null;
-/** @type {Promise<'keep-mine'|'use-drive'|null> | null} */
-let conflictReviewInFlight = null;
 /** @type {Promise<string|null> | null} */
 let nameVersionInFlight = null;
-
-/**
- * @returns {Promise<'keep-mine'|'use-drive'|'review'|null>}
- */
-export function promptConflictDialog() {
-    if (conflictDialogInFlight) return conflictDialogInFlight;
-    const dialog = els.conflictDialog;
-    if (!dialog) {
-        const keep = window.confirm(
-            'This document changed elsewhere. OK = keep your version, Cancel = use Drive.'
-        );
-        return Promise.resolve(keep ? 'keep-mine' : 'use-drive');
-    }
-    if (dialog.open) {
-        try {
-            dialog.close('cancel');
-        } catch {
-            // ignore
-        }
-    }
-    conflictDialogInFlight = new Promise((resolve) => {
-        const onClose = () => {
-            dialog.removeEventListener('close', onClose);
-            conflictDialogInFlight = null;
-            const value = dialog.returnValue;
-            if (value === 'keep-mine' || value === 'use-drive' || value === 'review') {
-                resolve(value);
-            } else resolve(null);
-        };
-        dialog.addEventListener('close', onClose);
-        dialog.returnValue = 'cancel';
-        try {
-            dialog.showModal();
-        } catch (err) {
-            dialog.removeEventListener('close', onClose);
-            conflictDialogInFlight = null;
-            resolve(null);
-        }
-    });
-    return conflictDialogInFlight;
-}
-
-/**
- * @param {{ localText: string, driveText: string }} options
- * @returns {Promise<'keep-mine'|'use-drive'|null>}
- */
-export function promptConflictReview(options) {
-    if (conflictReviewInFlight) return conflictReviewInFlight;
-    const dialog = els.conflictReviewDialog;
-    if (!dialog) return Promise.resolve(null);
-
-    if (els.conflictReviewLocal) els.conflictReviewLocal.textContent = options.localText || '';
-    if (els.conflictReviewDrive) els.conflictReviewDrive.textContent = options.driveText || '';
-
-    if (dialog.open) {
-        try {
-            dialog.close();
-        } catch {
-            // ignore
-        }
-    }
-
-    conflictReviewInFlight = new Promise((resolve) => {
-        let settled = false;
-        const finish = (value) => {
-            if (settled) return;
-            settled = true;
-            cleanup();
-            conflictReviewInFlight = null;
-            if (dialog.open) {
-                try {
-                    dialog.close();
-                } catch {
-                    // ignore
-                }
-            }
-            resolve(value);
-        };
-        const onKeep = () => finish('keep-mine');
-        const onDrive = () => finish('use-drive');
-        const onCloseBtn = () => finish(null);
-        const onDialogClose = () => finish(null);
-        const cleanup = () => {
-            els.conflictReviewKeepMine?.removeEventListener('click', onKeep);
-            els.conflictReviewUseDrive?.removeEventListener('click', onDrive);
-            els.conflictReviewClose?.removeEventListener('click', onCloseBtn);
-            dialog.removeEventListener('close', onDialogClose);
-        };
-        els.conflictReviewKeepMine?.addEventListener('click', onKeep);
-        els.conflictReviewUseDrive?.addEventListener('click', onDrive);
-        els.conflictReviewClose?.addEventListener('click', onCloseBtn);
-        dialog.addEventListener('close', onDialogClose);
-        try {
-            dialog.showModal();
-        } catch {
-            cleanup();
-            conflictReviewInFlight = null;
-            resolve(null);
-        }
-    });
-    return conflictReviewInFlight;
-}
 
 /**
  * @returns {Promise<string|null>}
